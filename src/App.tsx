@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { Play } from 'lucide-react';
+import { Play, RotateCcw } from 'lucide-react';
 import { ReviewSlipDrawer } from './components/ReviewSlipDrawer';
 import { SupplyProvider, useSupply, type NavTab } from './state/SupplyContext';
 
@@ -24,7 +24,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
 ];
 
 const AppShell: React.FC = () => {
-  const { activeTab, setActiveTab, runDemoFlow, liveAnnouncement } = useSupply();
+  const { activeTab, setActiveTab, runDemoFlow, resetDemo, liveAnnouncement } = useSupply();
 
   return (
     <div className="min-h-screen bg-[#F6F4EE] text-[#1C211E]">
@@ -71,14 +71,24 @@ const AppShell: React.FC = () => {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={runDemoFlow}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-[#0F5C4D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b473b]"
-          >
-            <Play className="h-4 w-4" aria-hidden="true" />
-            <span>Run demo</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={resetDemo}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[#DDD8CC] bg-white px-3.5 py-2 text-sm font-semibold text-[#1C211E] hover:bg-[#F6F4EE]"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              <span>Reset demo</span>
+            </button>
+            <button
+              type="button"
+              onClick={runDemoFlow}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-[#0F5C4D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b473b]"
+            >
+              <Play className="h-4 w-4" aria-hidden="true" />
+              <span>Run demo</span>
+            </button>
+          </div>
         </div>
       </header>
 

@@ -25,6 +25,7 @@ export interface DecisionTarget {
   facilityId: string;
   medicineId: string;
   focus: 'stockout' | 'expiry';
+  isDemoGuidance?: boolean;
   approvedOutcome?: {
     fromCode: string;
     fromName: string;
@@ -36,8 +37,21 @@ export interface DecisionTarget {
     beforeDays: number;
     afterDays: number;
     unitsSaved: number;
-    isDemo?: boolean;
   };
+}
+
+export interface ApprovalBannerState {
+  approvalId: string;
+  medicineName: string;
+  quantity: number;
+  unit: string;
+  fromCode: string;
+  fromName: string;
+  toCode: string;
+  toName: string;
+  beforeDays: number;
+  afterDays: number;
+  previousBatches: Batch[];
 }
 
 interface SupplyContextValue {
@@ -56,6 +70,9 @@ interface SupplyContextValue {
   decisionTarget: DecisionTarget | null;
   openDecision: (facilityId: string, medicineId: string, focus?: 'stockout' | 'expiry') => void;
   closeDecision: () => void;
+  approvalBanner: ApprovalBannerState | null;
+  undoLastApproval: () => void;
+  dismissApprovalBanner: () => void;
   approveTransfer: (recommendationId: string) => boolean;
   rejectTransfer: (recommendationId: string) => void;
   updateSettings: (partial: Partial<EngineSettings>) => void;
@@ -86,6 +103,7 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [activeTab, setActiveTabState] = useState<NavTab>('today');
   const [decisionTarget, setDecisionTarget] = useState<DecisionTarget | null>(null);
+  const [approvalBanner, setApprovalBanner] = useState<ApprovalBannerState | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
 
   const setActiveTab = useCallback((tab: NavTab) => {
@@ -131,6 +149,9 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const toFac = FACILITIES.find((f) => f.id === rec.toFacilityId);
       const med = MEDICINES.find((m) => m.id === rec.medicineId);
 
+      const previousBatches = batches.map((b) => ({ ...b }));
+      const approvalId = `app-${Date.now()}`;
+
       setBatches((prev) => {
         const updated = prev
           .map((b) =>
@@ -150,7 +171,7 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       const approved: ApprovedTransfer = {
-        id: `app-${Date.now()}`,
+        id: approvalId,
         recommendationId: rec.id,
         medicineId: rec.medicineId,
         fromFacilityId: rec.fromFacilityId,
@@ -170,15 +191,30 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           timestamp: new Date().toISOString(),
           type: 'TRANSFER_APPROVED',
           title: `APPROVED: ${rec.quantity} ${med?.unit ?? 'units'} of ${med?.name ?? rec.medicineId} (${med?.code ?? ''})`,
-          detail: `${fromFac?.code ?? rec.fromFacilityId} (${fromFac?.name ?? ''}) -> ${toFac?.code ?? rec.toFacilityId} (${toFac?.name ?? ''}), ${rec.transitDays}d transit. Days left: ${rec.recipientBeforeDaysOfCover}d -> ${rec.recipientAfterDaysOfCover}d.`,
+          detail: `${fromFac?.name ?? rec.fromFacilityId} (${fromFac?.code ?? ''}) -> ${toFac?.name ?? rec.toFacilityId} (${toFac?.code ?? ''}), ${rec.transitDays} days travel. Stock left: ${rec.recipientBeforeDaysOfCover} -> ${rec.recipientAfterDaysOfCover} days.`,
         },
         ...prev,
       ]);
+
+      setApprovalBanner({
+        approvalId,
+        medicineName: med?.name ?? rec.medicineId,
+        quantity: rec.quantity,
+        unit: med?.unit ?? 'units',
+        fromCode: fromFac?.code ?? rec.fromFacilityId,
+        fromName: fromFac?.name ?? rec.fromFacilityId,
+        toCode: toFac?.code ?? rec.toFacilityId,
+        toName: toFac?.name ?? rec.toFacilityId,
+        beforeDays: rec.recipientBeforeDaysOfCover,
+        afterDays: rec.recipientAfterDaysOfCover,
+        previousBatches,
+      });
 
       setDecisionTarget((prev) =>
         prev
           ? {
               ...prev,
+              isDemoGuidance: false,
               approvedOutcome: {
                 fromCode: fromFac?.code ?? rec.fromFacilityId,
                 fromName: fromFac?.name ?? rec.fromFacilityId,
@@ -202,6 +238,31 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     [batches, engine.redistributions],
   );
+
+  const undoLastApproval = useCallback(() => {
+    if (!approvalBanner) return;
+    setBatches(approvalBanner.previousBatches);
+    setApprovedTransfers((prev) => prev.filter((t) => t.id !== approvalBanner.approvalId));
+    setDecisionTarget(null);
+    setAuditLog((prev) => [
+      {
+        id: `audit-undo-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        type: 'DATA_RESET',
+        title: `UNDONE: ${approvalBanner.quantity} ${approvalBanner.unit} of ${approvalBanner.medicineName}`,
+        detail: `Reverted transfer from ${approvalBanner.fromName} to ${approvalBanner.toName}.`,
+      },
+      ...prev,
+    ]);
+    setLiveAnnouncement(
+      `Undid transfer of ${approvalBanner.quantity} ${approvalBanner.unit} of ${approvalBanner.medicineName}.`,
+    );
+    setApprovalBanner(null);
+  }, [approvalBanner]);
+
+  const dismissApprovalBanner = useCallback(() => {
+    setApprovalBanner(null);
+  }, []);
 
   const rejectTransfer = useCallback(
     (recommendationId: string) => {
@@ -240,6 +301,7 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setApprovedTransfers([]);
     setRejectedIds(new Set());
     setDecisionTarget(null);
+    setApprovalBanner(null);
     setActiveTabState('today');
     setAuditLog((prev) => [
       {
@@ -256,101 +318,22 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const runDemoFlow = useCallback(() => {
     const fresh = createSeedData();
-    const freshEngine = runSupplyEngine({
-      facilities: FACILITIES,
-      medicines: MEDICINES,
-      batches: fresh.batches,
-      consumption: fresh.consumption,
-      routes: TRANSPORT_ROUTES,
-      settings: DEFAULT_SETTINGS,
-      approvedTransfers: [],
-      rejectedRecommendationIds: new Set(),
-    });
-
-    const demoRec = freshEngine.redistributions.find(
-      (r) => r.medicineId === 'med-x' && r.fromFacilityId === 'fac-b' && r.toFacilityId === 'fac-a',
-    );
-    const fromFac = FACILITIES.find((f) => f.id === 'fac-b');
-    const toFac = FACILITIES.find((f) => f.id === 'fac-a');
-    const med = MEDICINES.find((m) => m.id === 'med-x');
-
     setBatches(fresh.batches);
     setConsumption(fresh.consumption);
     setSettings(DEFAULT_SETTINGS);
+    setApprovedTransfers([]);
     setRejectedIds(new Set());
+    setApprovalBanner(null);
     setActiveTabState('today');
-
-    if (!demoRec) {
-      setDecisionTarget({ facilityId: 'fac-a', medicineId: 'med-x', focus: 'stockout' });
-      return;
-    }
-
-    const sourceBatch = fresh.batches.find((b) => b.id === demoRec.batchId);
-    if (sourceBatch) {
-      const updatedBatches = fresh.batches
-        .map((b) =>
-          b.id === demoRec.batchId
-            ? { ...b, quantity: Math.max(0, b.quantity - demoRec.quantity) }
-            : b,
-        )
-        .filter((b) => b.quantity > 0);
-      updatedBatches.push({
-        id: 'batch-demo-tx',
-        facilityId: demoRec.toFacilityId,
-        medicineId: demoRec.medicineId,
-        lotNumber: `${demoRec.lotNumber}-TX`,
-        quantity: demoRec.quantity,
-        expiryDate: sourceBatch.expiryDate,
-      });
-
-      setBatches(updatedBatches);
-      setApprovedTransfers([
-        {
-          id: `app-demo-${Date.now()}`,
-          recommendationId: demoRec.id,
-          medicineId: demoRec.medicineId,
-          fromFacilityId: demoRec.fromFacilityId,
-          toFacilityId: demoRec.toFacilityId,
-          batchId: demoRec.batchId,
-          quantity: demoRec.quantity,
-          transitDays: demoRec.transitDays,
-          approvedAt: new Date().toISOString(),
-          unitsSavedFromExpiry: demoRec.unitsSavedFromExpiry,
-          preventedStockout: true,
-        },
-      ]);
-      setAuditLog((prev) => [
-        {
-          id: `audit-demo-${Date.now()}`,
-          timestamp: new Date().toISOString(),
-          type: 'DEMO_EXECUTED',
-          title: `APPROVED (Demo): ${demoRec.quantity} ${med?.unit ?? 'vials'} of ${med?.name ?? 'Insulin Glargine'} (${med?.code ?? 'Medicine X'})`,
-          detail: `${fromFac?.code ?? 'Facility B'} -> ${toFac?.code ?? 'Facility A'} (${demoRec.transitDays}d transit). Days left: ${demoRec.recipientBeforeDaysOfCover}d -> ${demoRec.recipientAfterDaysOfCover}d.`,
-        },
-        ...prev,
-      ]);
-      setDecisionTarget({
-        facilityId: 'fac-a',
-        medicineId: 'med-x',
-        focus: 'stockout',
-        approvedOutcome: {
-          fromCode: fromFac?.code ?? 'Facility B',
-          fromName: fromFac?.name ?? 'Harborview Health Hub',
-          toCode: toFac?.code ?? 'Facility A',
-          toName: toFac?.name ?? 'Cedar Grove Clinic',
-          quantity: demoRec.quantity,
-          unit: med?.unit ?? 'vials',
-          transitDays: demoRec.transitDays,
-          beforeDays: demoRec.recipientBeforeDaysOfCover,
-          afterDays: demoRec.recipientAfterDaysOfCover,
-          unitsSaved: demoRec.unitsSavedFromExpiry,
-          isDemo: true,
-        },
-      });
-      setLiveAnnouncement(
-        `Demo complete. ${toFac?.name ?? 'Cedar Grove Clinic'} now has ${demoRec.recipientAfterDaysOfCover} days of stock left.`,
-      );
-    }
+    setDecisionTarget({
+      facilityId: 'fac-a',
+      medicineId: 'med-x',
+      focus: 'stockout',
+      isDemoGuidance: true,
+    });
+    setLiveAnnouncement(
+      'Demo opened review slip for Cedar Grove Clinic Insulin Glargine. Review the explanation and click Approve transfer.',
+    );
   }, []);
 
   const value: SupplyContextValue = {
@@ -369,6 +352,9 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     decisionTarget,
     openDecision,
     closeDecision,
+    approvalBanner,
+    undoLastApproval,
+    dismissApprovalBanner,
     approveTransfer,
     rejectTransfer,
     updateSettings,

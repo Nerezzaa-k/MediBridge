@@ -1,24 +1,9 @@
 import React, { useMemo } from 'react';
+import { Check, RotateCcw, X } from 'lucide-react';
 import { StatusBadge, type BadgeVariant } from '../components/StatusBadge';
 import { keyFor } from '../domain/redistribution';
+import { buildTodayQueue } from '../domain/todayQueue';
 import { useSupply } from '../state/SupplyContext';
-
-interface ProblemRow {
-  id: string;
-  facilityId: string;
-  medicineId: string;
-  focus: 'stockout' | 'expiry';
-  urgencyScore: number;
-  bigNumber: string;
-  bigUnit: string;
-  bigTone: 'urgent' | 'warning';
-  medicineName: string;
-  facilityName: string;
-  codeLabel: string;
-  suggestedFix: string;
-  badgeLabel: string;
-  badgeVariant: BadgeVariant;
-}
 
 function getMatrixStatus(
   daysOfCover: number,
@@ -36,108 +21,74 @@ function getMatrixStatus(
 }
 
 export const TodayScreen: React.FC = () => {
-  const { facilities, medicines, engine, openDecision } = useSupply();
+  const {
+    facilities,
+    medicines,
+    engine,
+    openDecision,
+    approvalBanner,
+    undoLastApproval,
+    dismissApprovalBanner,
+  } = useSupply();
 
-  const facilityMap = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
-  const medicineMap = useMemo(() => new Map(medicines.map((m) => [m.id, m])), [medicines]);
+  const { items: problemRows, stats } = useMemo(
+    () => buildTodayQueue(facilities, medicines, engine),
+    [facilities, medicines, engine],
+  );
 
-  const { headline, problemRows } = useMemo(() => {
-    const rows: ProblemRow[] = [];
-
-    for (const fc of engine.forecasts.values()) {
-      if (fc.daysOfCover <= 7) {
-        const fac = facilityMap.get(fc.facilityId);
-        const med = medicineMap.get(fc.medicineId);
-        if (!fac || !med) continue;
-
-        const matchingTransfer = engine.redistributions.find(
-          (r) => r.toFacilityId === fac.id && r.medicineId === med.id,
-        );
-        const donor = matchingTransfer
-          ? facilityMap.get(matchingTransfer.fromFacilityId)
-          : undefined;
-        const matchingOrder = engine.procurements.find(
-          (p) => p.facilityId === fac.id && p.medicineId === med.id,
-        );
-
-        const daysRounded = Math.max(1, Math.round(fc.daysOfCover));
-        const suggestedFix =
-          matchingTransfer && donor
-            ? `Proposal: Move ${matchingTransfer.quantity} ${med.unit} from ${donor.code} (${matchingTransfer.transitDays}d travel)`
-            : matchingOrder
-              ? `Order ${matchingOrder.recommendedOrderQty} ${med.unit} from supplier by ${matchingOrder.orderByDate}`
-              : 'Review stock and supplier lead time';
-
-        rows.push({
-          id: `stockout-${fac.id}-${med.id}`,
-          facilityId: fac.id,
-          medicineId: med.id,
-          focus: 'stockout',
-          urgencyScore: 100 - fc.daysOfCover,
-          bigNumber: `${daysRounded}d`,
-          bigUnit: 'left',
-          bigTone: fc.daysOfCover <= 5 ? 'urgent' : 'warning',
-          medicineName: med.name,
-          facilityName: fac.name,
-          codeLabel: `${fac.code} / ${med.code}`,
-          suggestedFix,
-          badgeLabel: fc.daysOfCover <= 5 ? 'Urgent' : 'Watch',
-          badgeVariant: fc.daysOfCover <= 5 ? 'urgent' : 'watch',
-        });
-      }
-    }
-
-    for (const exp of engine.expiries.values()) {
-      if (exp.totalUnitsAtRisk > 0) {
-        const fac = facilityMap.get(exp.facilityId);
-        const med = medicineMap.get(exp.medicineId);
-        if (!fac || !med) continue;
-
-        const earliest = exp.batches.find((b) => b.unitsAtRiskOfExpiry > 0);
-        if (!earliest) continue;
-
-        const outbound = engine.redistributions.find(
-          (r) => r.fromFacilityId === fac.id && r.medicineId === med.id,
-        );
-        const target = outbound ? facilityMap.get(outbound.toFacilityId) : undefined;
-
-        rows.push({
-          id: `expiry-${fac.id}-${med.id}`,
-          facilityId: fac.id,
-          medicineId: med.id,
-          focus: 'expiry',
-          urgencyScore: 45 - earliest.daysUntilExpiry * 0.5 + exp.totalUnitsAtRisk * 0.1,
-          bigNumber: `${earliest.daysUntilExpiry}d`,
-          bigUnit: 'to expiry',
-          bigTone: 'warning',
-          medicineName: med.name,
-          facilityName: fac.name,
-          codeLabel: `${fac.code} / ${med.code}`,
-          suggestedFix:
-            outbound && target
-              ? `Proposal: Move ${outbound.quantity} ${med.unit} to ${target.code} (${exp.totalUnitsAtRisk} ${med.unit} at risk)`
-              : `${exp.totalUnitsAtRisk} ${med.unit} expiring unused (${earliest.lotNumber}) — use first`,
-          badgeLabel: 'Expiry',
-          badgeVariant: 'expiry',
-        });
-      }
-    }
-
-    rows.sort((a, b) => b.urgencyScore - a.urgencyScore);
-
-    const topStockout = rows.find((r) => r.focus === 'stockout');
-    const headlineText = topStockout
-      ? `${topStockout.codeLabel.split(' / ')[0]} runs out of ${topStockout.medicineName} in ${topStockout.bigNumber.replace('d', '')} days.`
-      : rows.length > 0
-        ? `${rows.length} expiry ${rows.length === 1 ? 'risk' : 'risks'} flagged across the network.`
-        : 'All facilities are stocked above 7 days.';
-
-    return { headline: headlineText, problemRows: rows };
-  }, [engine, facilityMap, medicineMap]);
+  const topShortage = problemRows.find((r) => r.focus === 'stockout');
+  const headline = topShortage
+    ? `${topShortage.facilityName} (${topShortage.facilityCode}) runs out of ${topShortage.medicineName} in ${topShortage.daysLeft} ${topShortage.daysLeft === 1 ? 'day' : 'days'}.`
+    : problemRows.length > 0
+      ? `${problemRows.length} expiry ${problemRows.length === 1 ? 'risk' : 'risks'} flagged across the network.`
+      : 'All facilities are stocked above 7 days.';
 
   return (
     <div className="space-y-8">
-      {/* Headline Sentence */}
+      {/* Approval Banner with Undo */}
+      {approvalBanner && (
+        <section
+          role="status"
+          aria-label="Recent transfer approval"
+          className="flex flex-col gap-3 rounded-[6px] border border-[#0F5C4D] bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-3">
+            <Check className="mt-0.5 h-5 w-5 shrink-0 text-[#0F5C4D]" aria-hidden="true" />
+            <div className="text-sm text-[#1C211E]">
+              <p className="font-semibold">
+                Approved: {approvalBanner.quantity} {approvalBanner.unit} of{' '}
+                {approvalBanner.medicineName} moved from {approvalBanner.fromName} (
+                {approvalBanner.fromCode}) to {approvalBanner.toName} ({approvalBanner.toCode}).
+              </p>
+              <p className="mt-0.5 text-[#57605B] tabular-nums">
+                Days of stock left at {approvalBanner.toName}: {approvalBanner.beforeDays} days →{' '}
+                <strong className="text-[#0F5C4D]">{approvalBanner.afterDays} days</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={undoLastApproval}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] border border-[#0F5C4D] bg-white px-3.5 py-1.5 text-sm font-semibold text-[#0F5C4D] hover:bg-[#0F5C4D] hover:text-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Undo</span>
+            </button>
+            <button
+              type="button"
+              onClick={dismissApprovalBanner}
+              aria-label="Dismiss approval notice"
+              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[6px] border border-[#DDD8CC] text-[#57605B] hover:bg-[#F6F4EE]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Headline Sentence + Summary Line */}
       <section aria-label="Daily summary" className="border-b border-[#DDD8CC] pb-6">
         <p className="text-xs font-semibold uppercase tracking-widest text-[#57605B]">
           Daily Supply Ledger
@@ -145,6 +96,11 @@ export const TodayScreen: React.FC = () => {
         <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-[#1C211E] sm:text-4xl">
           {headline}
         </h1>
+        <p className="mt-2 text-sm font-medium text-[#57605B] tabular-nums">
+          {stats.shortagesCount} {stats.shortagesCount === 1 ? 'shortage' : 'shortages'} predicted,{' '}
+          {stats.fixableByTransferCount} can be fixed by transfer, {stats.unitsAtRiskOfExpiring}{' '}
+          units at risk of expiring
+        </p>
       </section>
 
       {/* Split Layout: Left 65% Ranked Problem Rows | Right 35% 3x3 Stock Table */}
@@ -155,7 +111,9 @@ export const TodayScreen: React.FC = () => {
             <h2 className="text-sm font-semibold uppercase tracking-wider text-[#57605B]">
               Action Queue ({problemRows.length})
             </h2>
-            <span className="text-xs text-[#57605B]">Ranked by urgency</span>
+            <span className="text-xs text-[#57605B]">
+              Shortages by days left, then expiry risks
+            </span>
           </div>
 
           <div className="rounded-[6px] border border-[#DDD8CC] bg-white">
@@ -171,16 +129,16 @@ export const TodayScreen: React.FC = () => {
                     className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="flex items-start gap-5">
-                      <div className="w-16 shrink-0">
+                      <div className="w-24 shrink-0">
                         <span
                           className={`block font-serif text-3xl font-bold leading-none tabular-nums ${
-                            row.bigTone === 'urgent' ? 'text-[#B3261E]' : 'text-[#8A5300]'
+                            row.badgeVariant === 'urgent' ? 'text-[#B3261E]' : 'text-[#8A5300]'
                           }`}
                         >
-                          {row.bigNumber}
+                          {row.daysLeft}
                         </span>
-                        <span className="mt-1 block text-[11px] font-medium uppercase tracking-wider text-[#57605B]">
-                          {row.bigUnit}
+                        <span className="mt-1 block text-xs font-medium text-[#57605B]">
+                          {row.focus === 'stockout' ? 'days left' : 'days to expiry'}
                         </span>
                       </div>
 
@@ -189,13 +147,18 @@ export const TodayScreen: React.FC = () => {
                           <span className="text-base font-semibold text-[#1C211E]">
                             {row.medicineName}
                           </span>
-                          <span className="text-sm text-[#57605B]">· {row.facilityName}</span>
+                          <span className="text-xs font-medium text-[#57605B]">
+                            ({row.medicineCode})
+                          </span>
                           <StatusBadge variant={row.badgeVariant} label={row.badgeLabel} />
                         </div>
-                        <p className="text-xs font-medium uppercase tracking-wider text-[#57605B]">
-                          {row.codeLabel}
+                        <p className="text-sm font-medium text-[#1C211E]">
+                          {row.facilityName}{' '}
+                          <span className="text-xs font-normal text-[#57605B]">
+                            ({row.facilityCode})
+                          </span>
                         </p>
-                        <p className="text-sm text-[#1C211E]">{row.suggestedFix}</p>
+                        <p className="text-sm text-[#57605B]">{row.suggestedFix}</p>
                       </div>
                     </div>
 
@@ -225,12 +188,13 @@ export const TodayScreen: React.FC = () => {
           <div className="overflow-x-auto rounded-[6px] border border-[#DDD8CC] bg-white">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#DDD8CC] bg-[#F6F4EE] text-xs font-semibold uppercase tracking-wider text-[#57605B]">
-                  <th className="px-3 py-2.5">Med</th>
+                <tr className="border-b border-[#DDD8CC] bg-[#F6F4EE] text-xs font-semibold text-[#57605B]">
+                  <th className="px-3 py-2.5">Medicine</th>
                   {facilities.map((fac) => (
                     <th key={fac.id} className="px-2 py-2.5 text-right">
-                      <span className="block text-[#1C211E]">
-                        {fac.code.replace('Facility ', 'Fac ')}
+                      <span className="block text-[#1C211E]">{fac.name.split(' ')[0]}</span>
+                      <span className="block text-[10px] font-normal text-[#57605B]">
+                        {fac.code}
                       </span>
                     </th>
                   ))}
@@ -257,7 +221,7 @@ export const TodayScreen: React.FC = () => {
                       );
 
                       return (
-                        <td key={fac.id} className="px-2 py-2 text-right align-top">
+                        <td key={fac.id} className="px-1.5 py-2 text-right align-top">
                           <button
                             type="button"
                             onClick={() =>
@@ -267,14 +231,14 @@ export const TodayScreen: React.FC = () => {
                                 (exp?.totalUnitsAtRisk ?? 0) > 0 ? 'expiry' : 'stockout',
                               )
                             }
-                            aria-label={`${fac.code} ${med.code}: ${units} units, ${days} days left, ${status.word}`}
+                            aria-label={`${fac.name} (${fac.code}) ${med.name}: ${units} units, ${days} days left, ${status.word}`}
                             className="w-full rounded-[6px] p-1.5 text-right hover:bg-[#F6F4EE]"
                           >
-                            <span className="block font-serif text-base font-bold text-[#1C211E] tabular-nums">
-                              {units}u
+                            <span className="block text-xs font-bold text-[#1C211E] tabular-nums">
+                              {units} units
                             </span>
-                            <span className="block text-xs text-[#57605B] tabular-nums">
-                              {days}d
+                            <span className="block text-[11px] text-[#57605B] tabular-nums">
+                              {days} days left
                             </span>
                             <span
                               className={`mt-0.5 inline-block text-[11px] font-semibold ${

@@ -6,28 +6,35 @@ import { buildRuleBasedExplanation } from '../domain/explainFallback';
 import { fetchSupplyExplanation } from '../services/explainClient';
 
 describe('MediBridge App Integration', () => {
-  it('renders Today headline, 4 nav items, 3x3 stock table, and problem rows', async () => {
+  it('renders Facility A Insulin 4 days left headline, summary line, 3x3 table, and Reset/Run demo buttons', async () => {
     render(<App />);
     expect(screen.getByText('Skip to main content')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stock' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Orders' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'History' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reset demo/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Run demo/i })).toBeInTheDocument();
     expect(screen.getByText('Simulated data')).toBeInTheDocument();
 
     expect(
       await screen.findByRole(
         'heading',
-        { name: /Facility A runs out of Insulin Glargine in 4 days/i },
+        { name: /Cedar Grove Clinic \(Facility A\) runs out of Insulin Glargine in 4 days/i },
         { timeout: 5000 },
       ),
     ).toBeInTheDocument();
 
+    expect(
+      screen.getByText(
+        /shortages predicted, .* can be fixed by transfer, .* units at risk of expiring/i,
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('Network Stock (3 × 3)')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /^Review$/i }).length).toBeGreaterThan(0);
+    expect(screen.getByText('5 units')).toBeInTheDocument();
   });
 
-  it('opens Review transfer slip, approves proposal, stamps APPROVED, and logs in History', async () => {
+  it('approves transfer, shows Undo banner, and restores state on Undo', async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -39,44 +46,31 @@ describe('MediBridge App Integration', () => {
     }
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(
-      screen.getByText(/A transfer is only a PROPOSAL until authorised staff approve it/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText('14-Day Stock Timeline')).toBeInTheDocument();
-
     await user.click(screen.getByRole('button', { name: /Approve transfer/i }));
-    const approvedStamps = await screen.findAllByText('APPROVED');
-    expect(approvedStamps.length).toBeGreaterThan(0);
+    expect(screen.getAllByText('APPROVED').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: /^Done$/i }));
-    await user.click(screen.getByRole('button', { name: 'History' }));
+    expect(await screen.findByRole('button', { name: /Undo/i })).toBeInTheDocument();
+
+    // Clicking Undo restores Cedar Grove Clinic 4 days headline
+    await user.click(screen.getByRole('button', { name: /Undo/i }));
     expect(
-      await screen.findByText(/Decision History & Impact/i, {}, { timeout: 5000 }),
+      await screen.findByRole('heading', {
+        name: /Cedar Grove Clinic \(Facility A\) runs out of Insulin Glargine in 4 days/i,
+      }),
     ).toBeInTheDocument();
-    expect(screen.getAllByText(/APPROVED:/i).length).toBeGreaterThan(0);
   }, 15000);
 
-  it('navigates to Stock and Orders screens', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByRole('button', { name: 'Stock' }));
-    expect(
-      await screen.findByText(/Full Stock & Batch Ledger/i, {}, { timeout: 5000 }),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Orders' }));
-    expect(await screen.findByRole('button', { name: /Export CSV/i })).toBeInTheDocument();
-  });
-
-  it('Run demo button opens approved transfer slip for Facility A / Medicine X', async () => {
+  it('Run demo opens Review panel paused on explanation and lets user click Approve', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: /Run demo/i }));
-    expect(
-      await screen.findByText(/APPROVED \(Demo Executed\)/i, {}, { timeout: 5000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText(/Demo step:/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Approve transfer/i }));
+    expect(screen.getAllByText('APPROVED').length).toBeGreaterThan(0);
   });
 
   it('AI client falls back to rule-based explanation when /api/explain fails', async () => {

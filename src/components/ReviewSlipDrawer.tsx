@@ -171,6 +171,16 @@ export const ReviewSlipDrawer: React.FC = () => {
 
         {/* Slip Body */}
         <div className="flex-1 space-y-6 p-6">
+          {decisionTarget.isDemoGuidance && !outcome && (
+            <div
+              role="note"
+              className="rounded-[6px] border border-[#0F5C4D]/40 bg-[#0F5C4D]/5 p-3.5 text-sm text-[#1C211E]"
+            >
+              <strong>Demo step:</strong> Review the stock timeline, explanation, and safety checks
+              below, then click <strong>Approve transfer</strong> to resolve the stockout.
+            </div>
+          )}
+
           {/* Approved Stamp Summary */}
           {outcome && (
             <div
@@ -179,7 +189,7 @@ export const ReviewSlipDrawer: React.FC = () => {
             >
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-bold uppercase tracking-wider text-[#0F5C4D]">
-                  {outcome.isDemo ? 'APPROVED (Demo Executed)' : 'APPROVED'}
+                  APPROVED
                 </p>
                 <span className="text-xs font-semibold text-[#0F5C4D] tabular-nums">
                   {outcome.beforeDays}d → {outcome.afterDays}d left
