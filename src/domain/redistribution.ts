@@ -42,11 +42,24 @@ export function findTransitDays(
   return reverse ? reverse.transitDays : null;
 }
 
+export function buildRouteLookup(routes: TransportRoute[]): Map<string, number> {
+  const lookup = new Map<string, number>();
+  for (const r of routes) {
+    const k = keyFor(r.fromFacilityId, r.toFacilityId);
+    // Preserve first matching directional route (matches Array.prototype.find)
+    if (!lookup.has(k)) {
+      lookup.set(k, r.transitDays);
+    }
+  }
+  return lookup;
+}
+
 export function computeRedistributionRecommendations(
   input: RedistributionInput,
 ): RedistributionRecommendation[] {
   const { facilities, medicines, routes, forecasts, expiries, settings, rejectedIds } = input;
   const facilityMap = new Map(facilities.map((f) => [f.id, f]));
+  const routeLookup = buildRouteLookup(routes);
   const recommendations: RedistributionRecommendation[] = [];
 
   for (const medicine of medicines) {
@@ -77,7 +90,8 @@ export function computeRedistributionRecommendations(
         const donorExpiry = expiries.get(keyFor(donor.id, medicine.id));
         if (!donorFc || !donorExpiry) continue;
 
-        const transitDays = findTransitDays(routes, donor.id, recipient.id);
+        const transitDays =
+          donor.id === recipient.id ? 0 : (routeLookup.get(keyFor(donor.id, recipient.id)) ?? null);
         if (transitDays === null) continue;
 
         const donorSafetyUnits = Math.ceil(donorFc.projectedDailyDemand * settings.safetyStockDays);

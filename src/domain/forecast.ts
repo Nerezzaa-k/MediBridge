@@ -1,4 +1,4 @@
-import { addDays, round1, round2 } from './dateUtils';
+import { addDays, formatIsoDate, parseIsoDate, round1, round2 } from './dateUtils';
 import type { Batch, ConsumptionSeries, EngineSettings, ForecastResult } from './types';
 
 /**
@@ -103,6 +103,7 @@ export function forecastDemandAndStockout(
 
   const projectionSeries: ForecastResult['projectionSeries'] = [];
   let markedStockout = false;
+  const cursorDate = parseIsoDate(settings.asOfDate);
   for (let day = 0; day <= settings.forecastWindowDays; day++) {
     const remaining = Math.max(0, round1(currentStock - projectedDailyDemand * day));
     const isStockoutDay = !markedStockout && remaining === 0;
@@ -111,10 +112,11 @@ export function forecastDemandAndStockout(
     }
     projectionSeries.push({
       day,
-      date: addDays(settings.asOfDate, day),
+      date: formatIsoDate(cursorDate),
       projectedStock: remaining,
       isStockoutDay,
     });
+    cursorDate.setUTCDate(cursorDate.getUTCDate() + 1);
   }
 
   return {

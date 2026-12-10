@@ -246,12 +246,12 @@ describe('Redistribution Engine Constraints', () => {
 });
 
 describe('Procurement Engine', () => {
-  it('subtracts approved inbound transfers from recommended order quantity', () => {
+  it('counts approved inbound transfer stock once (via updated currentStock, without double-counting)', () => {
     const med = MEDICINES[0];
     const fac = FACILITIES[0];
     if (!med || !fac) throw new Error('Missing seed data');
-    const forecasts = new Map<string, ForecastResult>();
-    forecasts.set(keyFor(fac.id, med.id), {
+
+    const baseForecast: ForecastResult = {
       facilityId: fac.id,
       medicineId: med.id,
       currentStock: 5,
@@ -264,19 +264,26 @@ describe('Procurement Engine', () => {
       confidence: 'high',
       status: 'stockout',
       projectionSeries: [],
-    });
+    };
+
+    const forecastsBefore = new Map<string, ForecastResult>([
+      [keyFor(fac.id, med.id), baseForecast],
+    ]);
+    const forecastsAfter = new Map<string, ForecastResult>([
+      [keyFor(fac.id, med.id), { ...baseForecast, currentStock: 20, daysOfCover: 10 }],
+    ]);
 
     const withoutTransfer = computeProcurementRecommendations(
       [fac],
       [med],
-      forecasts,
+      forecastsBefore,
       [],
       DEFAULT_SETTINGS,
     );
     const withTransfer = computeProcurementRecommendations(
       [fac],
       [med],
-      forecasts,
+      forecastsAfter,
       [
         {
           id: 'app-1',
@@ -295,9 +302,10 @@ describe('Procurement Engine', () => {
       DEFAULT_SETTINGS,
     );
 
-    expect(withoutTransfer[0]?.recommendedOrderQty).toBeGreaterThan(
-      withTransfer[0]?.recommendedOrderQty ?? 0,
-    );
+    const beforeQty = withoutTransfer[0]?.recommendedOrderQty ?? 0;
+    const afterQty = withTransfer[0]?.recommendedOrderQty ?? 0;
+    expect(beforeQty - afterQty).toBe(15);
+    expect(withTransfer[0]?.inboundApprovedUnits).toBe(15);
   });
 });
 

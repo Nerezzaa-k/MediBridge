@@ -94,8 +94,11 @@ export const MEDICINES: Medicine[] = [
 
 export const TRANSPORT_ROUTES: TransportRoute[] = [
   { fromFacilityId: 'fac-a', toFacilityId: 'fac-b', transitDays: 2, distanceKm: 58 },
+  { fromFacilityId: 'fac-b', toFacilityId: 'fac-a', transitDays: 2, distanceKm: 58 },
   { fromFacilityId: 'fac-a', toFacilityId: 'fac-c', transitDays: 1, distanceKm: 32 },
+  { fromFacilityId: 'fac-c', toFacilityId: 'fac-a', transitDays: 1, distanceKm: 32 },
   { fromFacilityId: 'fac-b', toFacilityId: 'fac-c', transitDays: 1, distanceKm: 34 },
+  { fromFacilityId: 'fac-c', toFacilityId: 'fac-b', transitDays: 1, distanceKm: 34 },
 ];
 
 export function createSeedData(): {

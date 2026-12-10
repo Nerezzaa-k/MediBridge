@@ -17,15 +17,19 @@ export function computeProcurementRecommendations(
   settings: EngineSettings,
 ): ProcurementRecommendation[] {
   const results: ProcurementRecommendation[] = [];
+  const inboundByPair = new Map<string, number>();
+  for (const t of approvedTransfers) {
+    const k = keyFor(t.toFacilityId, t.medicineId);
+    inboundByPair.set(k, (inboundByPair.get(k) ?? 0) + t.quantity);
+  }
 
   for (const facility of facilities) {
     for (const medicine of medicines) {
-      const fc = forecasts.get(keyFor(facility.id, medicine.id));
+      const k = keyFor(facility.id, medicine.id);
+      const fc = forecasts.get(k);
       if (!fc) continue;
 
-      const inboundApprovedUnits = approvedTransfers
-        .filter((t) => t.toFacilityId === facility.id && t.medicineId === medicine.id)
-        .reduce((sum, t) => sum + t.quantity, 0);
+      const inboundApprovedUnits = inboundByPair.get(k) ?? 0;
 
       const leadTimeDays = medicine.supplierLeadTimeDays;
       // 95% service level (z = 1.65) variability buffer + configured safety stock days floor
@@ -37,7 +41,8 @@ export function computeProcurementRecommendations(
 
       const leadTimeDemand = Math.ceil(fc.projectedDailyDemand * leadTimeDays);
       const reorderPointUnits = leadTimeDemand + safetyStockUnits;
-      const effectiveStock = fc.currentStock + inboundApprovedUnits;
+      // Approved transfers are already reflected in recipient batches (fc.currentStock).
+      const effectiveStock = fc.currentStock;
 
       if (effectiveStock <= reorderPointUnits) {
         const targetCycleStock = reorderPointUnits + Math.ceil(fc.projectedDailyDemand * 14);

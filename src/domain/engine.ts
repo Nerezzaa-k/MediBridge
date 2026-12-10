@@ -1,3 +1,4 @@
+import { STOCKOUT_RISK_DAYS } from './constants';
 import { analyzeExpiryFefo } from './expiry';
 import { forecastDemandAndStockout } from './forecast';
 import { computeProcurementRecommendations } from './procurement';
@@ -55,6 +56,18 @@ export function runSupplyEngine(params: {
     seriesMap.set(keyFor(s.facilityId, s.medicineId), s);
   }
 
+  const batchesByPair = new Map<string, Batch[]>();
+  for (const b of batches) {
+    if (b.quantity <= 0) continue;
+    const k = keyFor(b.facilityId, b.medicineId);
+    const list = batchesByPair.get(k);
+    if (list) {
+      list.push(b);
+    } else {
+      batchesByPair.set(k, [b]);
+    }
+  }
+
   const forecasts = new Map<string, ForecastResult>();
   const expiries = new Map<string, ExpirySummary>();
 
@@ -64,23 +77,24 @@ export function runSupplyEngine(params: {
   for (const facility of facilities) {
     for (const medicine of medicines) {
       const k = keyFor(facility.id, medicine.id);
+      const pairBatches = batchesByPair.get(k) ?? [];
       const fc = forecastDemandAndStockout(
         facility.id,
         medicine.id,
-        batches,
+        pairBatches,
         seriesMap.get(k),
         settings,
       );
       forecasts.set(k, fc);
 
-      if (fc.daysOfCover <= 7) {
+      if (fc.daysOfCover <= STOCKOUT_RISK_DAYS) {
         atRiskWithin7Days += 1;
       }
 
       const exp = analyzeExpiryFefo(
         facility.id,
         medicine.id,
-        batches,
+        pairBatches,
         fc.projectedDailyDemand,
         settings.asOfDate,
       );
