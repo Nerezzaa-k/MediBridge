@@ -13,6 +13,7 @@ export default {
         muted: '#57605B',
         rule: '#DDD8CC',
         primary: '#0F5C4D',
+        'primary-hover': '#0B473B',
         urgent: '#B3261E',
         warning: '#8A5300',
       },

@@ -6,7 +6,7 @@ import {
   getCachedExplanation,
 } from '../services/explainClient';
 
-export function useExplainFacts(facts: ExplainFacts | null): {
+export function useExplanation(facts: ExplainFacts | null): {
   explanation: ExplainResponse | null;
   loading: boolean;
 } {
@@ -31,7 +31,6 @@ export function useExplainFacts(facts: ExplainFacts | null): {
     }
 
     let cancelled = false;
-    // Clear previous item's explanation immediately while loading the new one
     setState({ key: factsKey, data: null, loading: true });
 
     void fetchSupplyExplanation(facts).then((res) => {

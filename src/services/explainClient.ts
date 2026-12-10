@@ -55,17 +55,13 @@ export async function fetchSupplyExplanation(facts: ExplainFacts): Promise<Expla
     });
 
     if (!res.ok) {
-      const fallback = buildRuleBasedExplanation(facts);
-      setCachedExplanation(cacheKey, fallback);
-      return fallback;
+      return buildRuleBasedExplanation(facts);
     }
 
     const json: unknown = await res.json();
     const parsed = explainResponseSchema.safeParse(json);
     if (!parsed.success) {
-      const fallback = buildRuleBasedExplanation(facts);
-      setCachedExplanation(cacheKey, fallback);
-      return fallback;
+      return buildRuleBasedExplanation(facts);
     }
 
     const sourceHeader = res.headers.get('X-Explanation-Source');
@@ -76,9 +72,7 @@ export async function fetchSupplyExplanation(facts: ExplainFacts): Promise<Expla
     setCachedExplanation(cacheKey, result);
     return result;
   } catch {
-    const fallback = buildRuleBasedExplanation(facts);
-    setCachedExplanation(cacheKey, fallback);
-    return fallback;
+    return buildRuleBasedExplanation(facts);
   } finally {
     clearTimeout(timer);
   }

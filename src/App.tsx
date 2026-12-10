@@ -81,7 +81,7 @@ const AppShell: React.FC = () => {
             <button
               type="button"
               onClick={runDemoFlow}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b473b]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover"
             >
               <Play className="h-4 w-4" aria-hidden="true" />
               <span>Run demo</span>

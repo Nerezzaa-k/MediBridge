@@ -20,11 +20,14 @@ export function useFocusTrap(
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
-    const container = containerRef.current;
-    if (container) {
-      const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-      focusables[0]?.focus();
-    }
+    const getFocusables = (): HTMLElement[] => {
+      const container = containerRef.current;
+      if (!container) return [];
+      return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+    };
+
+    const initialFocusables = getFocusables();
+    initialFocusables[0]?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -33,14 +36,21 @@ export function useFocusTrap(
         return;
       }
 
-      if (event.key !== 'Tab' || !container) return;
+      if (event.key !== 'Tab') return;
 
-      const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-      if (focusables.length === 0) return;
+      const container = containerRef.current;
+      const focusables = getFocusables();
+      if (!container || focusables.length === 0) return;
 
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       if (!first || !last) return;
+
+      if (!container.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
 
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
@@ -51,9 +61,20 @@ export function useFocusTrap(
       }
     };
 
+    const handleFocusIn = (event: FocusEvent) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const target = event.target;
+      if (target instanceof Node && !container.contains(target)) {
+        getFocusables()[0]?.focus();
+      }
+    };
+
     window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('focusin', handleFocusIn);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('focusin', handleFocusIn);
       if (previouslyFocused && document.contains(previouslyFocused)) {
         previouslyFocused.focus();
       }

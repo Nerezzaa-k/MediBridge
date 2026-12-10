@@ -62,6 +62,11 @@ describe('MediBridge App Integration', () => {
     await user.click(screen.getByRole('button', { name: /Approve transfer/i }));
     expect(screen.getAllByText('APPROVED').length).toBeGreaterThan(0);
 
+    // After Approve unmounts the Approve/Reject buttons, Tab must keep focus inside the dialog
+    await user.tab();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
     await user.click(screen.getByRole('button', { name: /^Done$/i }));
     expect(await screen.findByRole('button', { name: /Undo/i })).toBeInTheDocument();
 
@@ -82,9 +87,7 @@ describe('MediBridge App Integration', () => {
     expect(screen.getByText(/Total estimated cost:/i)).toBeInTheDocument();
   });
 
-  it('caches explanations by facts so reopening a slip does not refetch', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Offline'));
-
+  it('does not cache fallback results from failed requests so temporary errors can be retried', async () => {
     const facts = {
       facilityName: 'Facility A (Cedar Grove Clinic)',
       medicineName: 'Insulin Glargine (Medicine X)',
@@ -95,12 +98,40 @@ describe('MediBridge App Integration', () => {
       expiringUnitsAtNetwork: 18,
     };
 
-    const first = await fetchSupplyExplanation(facts);
-    const second = await fetchSupplyExplanation(facts);
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new Error('Temporary network error'))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            cause: '5 units left at Cedar Grove Clinic.',
+            affectedFacilities: ['Facility A (Cedar Grove Clinic)'],
+            action: 'Approve transfer from Facility B.',
+            riskIfIgnored: 'Stockout on 2026-12-14.',
+          }),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Explanation-Source': 'gemini',
+            },
+          },
+        ),
+      );
 
+    const first = await fetchSupplyExplanation(facts);
+    expect(first.source).toBe('rule-based');
     expect(first).toEqual(buildRuleBasedExplanation(facts));
-    expect(second).toEqual(first);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Second call retries fetch because the failed fallback was not cached
+    const second = await fetchSupplyExplanation(facts);
+    expect(second.source).toBe('gemini');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    // Third call hits the cache for the valid response
+    const third = await fetchSupplyExplanation(facts);
+    expect(third.source).toBe('gemini');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
 
     fetchSpy.mockRestore();
   });

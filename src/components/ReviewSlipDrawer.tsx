@@ -1,107 +1,37 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useRef } from 'react';
 import { Check, X } from 'lucide-react';
 import { LOW_STOCK_DAYS, STOCKOUT_CRITICAL_DAYS } from '../domain/constants';
-import { keyFor } from '../domain/redistribution';
-import type { ExplainFacts } from '../domain/types';
-import { useExplainFacts } from '../hooks/useExplainFacts';
+import { useExplanation } from '../hooks/useExplanation';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useReviewSlip } from '../hooks/useReviewSlip';
 import { useSupply } from '../state/SupplyContext';
+import { ExplanationSection } from './ExplanationSection';
 import { FourteenDayTimeline } from './FourteenDayTimeline';
 import { TransferProposalSection } from './TransferProposalSection';
 
 export const ReviewSlipDrawer: React.FC = () => {
-  const {
-    facilities,
-    medicines,
-    batches,
-    engine,
-    decisionTarget,
-    closeDecision,
-    approveTransfer,
-    rejectTransfer,
-  } = useSupply();
-
+  const { decisionTarget, closeDecision, approveTransfer, rejectTransfer } = useSupply();
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(Boolean(decisionTarget), dialogRef, closeDecision);
 
-  const facility = facilities.find((f) => f.id === decisionTarget?.facilityId);
-  const medicine = medicines.find((m) => m.id === decisionTarget?.medicineId);
-  const forecast =
-    facility && medicine ? engine.forecasts.get(keyFor(facility.id, medicine.id)) : undefined;
-
-  const transferRec = useMemo(() => {
-    if (!facility || !medicine) return undefined;
-    if (decisionTarget?.focus === 'expiry') {
-      return (
-        engine.redistributions.find(
-          (r) => r.fromFacilityId === facility.id && r.medicineId === medicine.id,
-        ) ??
-        engine.redistributions.find(
-          (r) => r.toFacilityId === facility.id && r.medicineId === medicine.id,
-        )
-      );
-    }
-    return engine.redistributions.find(
-      (r) => r.toFacilityId === facility.id && r.medicineId === medicine.id,
-    );
-  }, [decisionTarget?.focus, engine.redistributions, facility, medicine]);
-
-  const procurementRec = useMemo(() => {
-    if (!facility || !medicine) return undefined;
-    return engine.procurements.find(
-      (p) => p.facilityId === facility.id && p.medicineId === medicine.id,
-    );
-  }, [engine.procurements, facility, medicine]);
-
-  const sourceBatch = transferRec ? batches.find((b) => b.id === transferRec.batchId) : undefined;
-
-  const facts: ExplainFacts | null = useMemo(() => {
-    if (!facility || !medicine || !forecast) return null;
-    const donor = transferRec
-      ? facilities.find((f) => f.id === transferRec.fromFacilityId)
-      : undefined;
-    const recipient = transferRec
-      ? facilities.find((f) => f.id === transferRec.toFacilityId)
-      : undefined;
-
-    let expiringUnitsAtNetwork = 0;
-    for (const f of facilities) {
-      expiringUnitsAtNetwork +=
-        engine.expiries.get(keyFor(f.id, medicine.id))?.totalUnitsAtRisk ?? 0;
-    }
-
-    return {
-      facilityName: `${facility.code} (${facility.name})`,
-      medicineName: `${medicine.name} (${medicine.code})`,
-      currentStock: forecast.currentStock,
-      projectedDailyDemand: forecast.projectedDailyDemand,
-      daysOfCover: forecast.daysOfCover,
-      stockoutDate: forecast.stockoutDate,
-      expiringUnitsAtNetwork,
-      suggestedTransfer:
-        transferRec && donor && recipient
-          ? {
-              fromFacilityName: `${donor.code} (${donor.name})`,
-              toFacilityName: `${recipient.code} (${recipient.name})`,
-              quantity: transferRec.quantity,
-              transitDays: transferRec.transitDays,
-              recipientAfterDaysOfCover: transferRec.recipientAfterDaysOfCover,
-            }
-          : undefined,
-    };
-  }, [facility, medicine, forecast, transferRec, facilities, engine.expiries]);
-
-  const { explanation, loading: loadingExplain } = useExplainFacts(facts);
+  const {
+    facility,
+    medicine,
+    forecast,
+    transferRec,
+    procurementRec,
+    sourceBatch,
+    fromFac,
+    toFac,
+    facts,
+  } = useReviewSlip();
+  const { explanation, loading: loadingExplain } = useExplanation(facts);
 
   if (!decisionTarget || !facility || !medicine || !forecast) {
     return null;
   }
 
   const outcome = decisionTarget.approvedOutcome;
-  const fromFac = transferRec
-    ? facilities.find((f) => f.id === transferRec.fromFacilityId)
-    : undefined;
-  const toFac = transferRec ? facilities.find((f) => f.id === transferRec.toFacilityId) : undefined;
   const daysRounded = Math.max(0, Math.round(forecast.daysOfCover));
 
   return (
@@ -225,37 +155,7 @@ export const ReviewSlipDrawer: React.FC = () => {
             />
           </section>
 
-          {/* Why / Affected / Risk if ignored */}
-          <section className="space-y-2 border-b border-rule pb-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-                Why &amp; Risk Assessment
-              </h3>
-              {explanation && (
-                <span className="text-xs font-medium text-muted">
-                  {explanation.source === 'gemini'
-                    ? 'Explained by Gemini AI'
-                    : 'Rule-based explanation'}
-                </span>
-              )}
-            </div>
-            {loadingExplain && !explanation ? (
-              <p className="text-sm text-muted">Preparing explanation...</p>
-            ) : explanation ? (
-              <div className="space-y-2 text-sm text-ink">
-                <p>
-                  {explanation.cause} {explanation.action}
-                </p>
-                <p className="text-muted">
-                  <strong className="text-ink">Affected facilities:</strong>{' '}
-                  {explanation.affectedFacilities.join(', ')}
-                </p>
-                <p className="text-urgent">
-                  <strong>Risk if ignored:</strong> {explanation.riskIfIgnored}
-                </p>
-              </div>
-            ) : null}
-          </section>
+          <ExplanationSection explanation={explanation} loading={loadingExplain} />
 
           {!outcome && (
             <TransferProposalSection
@@ -276,7 +176,7 @@ export const ReviewSlipDrawer: React.FC = () => {
               <button
                 type="button"
                 onClick={() => approveTransfer(transferRec.id)}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[6px] bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0b473b]"
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[6px] bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
               >
                 <Check className="h-4 w-4" aria-hidden="true" />
                 <span>Approve transfer</span>
@@ -293,7 +193,7 @@ export const ReviewSlipDrawer: React.FC = () => {
             <button
               type="button"
               onClick={closeDecision}
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[6px] bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0b473b]"
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[6px] bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
             >
               Done
             </button>
