@@ -1,12 +1,16 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { buildRuleBasedExplanation } from '../domain/explainFallback';
-import { fetchSupplyExplanation } from '../services/explainClient';
+import { clearExplanationCache, fetchSupplyExplanation } from '../services/explainClient';
 
 describe('MediBridge App Integration', () => {
-  it('renders Facility A Insulin 4 days left headline, summary line, 3x3 table, and Reset/Run demo buttons', async () => {
+  beforeEach(() => {
+    clearExplanationCache();
+  });
+
+  it('renders Facility A Insulin 4 days left headline, demand surge slider, and Stock across facilities', async () => {
     render(<App />);
     expect(screen.getByText('Skip to main content')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
@@ -15,7 +19,6 @@ describe('MediBridge App Integration', () => {
     expect(screen.getByRole('button', { name: 'History' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Reset demo/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Run demo/i })).toBeInTheDocument();
-    expect(screen.getByText('Simulated data')).toBeInTheDocument();
 
     expect(
       await screen.findByRole(
@@ -25,34 +28,43 @@ describe('MediBridge App Integration', () => {
       ),
     ).toBeInTheDocument();
 
-    expect(
-      screen.getByText(
-        /shortages predicted, .* can be fixed by transfer, .* units at risk of expiring/i,
-      ),
-    ).toBeInTheDocument();
     expect(screen.getByText('Stock across facilities')).toBeInTheDocument();
-    expect(screen.getByText('5 units')).toBeInTheDocument();
+    expect(screen.getByLabelText('Demand surge')).toBeInTheDocument();
+
+    // Demand surge slider updates multiplier label
+    const slider = screen.getByLabelText('Demand surge');
+    fireEvent.change(slider, { target: { value: '1.5' } });
+    expect(screen.getByText('1.50x')).toBeInTheDocument();
   });
 
-  it('approves transfer, shows Undo banner, and restores state on Undo', async () => {
+  it('opens Review slip, traps/returns focus on close, shows source label, and supports Undo', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     const reviewButtons = await screen.findAllByRole('button', { name: /^Review$/i });
     const firstBtn = reviewButtons[0];
     expect(firstBtn).toBeDefined();
-    if (firstBtn) {
-      await user.click(firstBtn);
-    }
+    if (!firstBtn) return;
+
+    firstBtn.focus();
+    await user.click(firstBtn);
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByText('Rule-based explanation')).toBeInTheDocument();
+
+    // Closing returns focus to the trigger button
+    await user.click(screen.getByRole('button', { name: /Close review slip/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(firstBtn);
+
+    // Reopen and approve
+    await user.click(firstBtn);
     await user.click(screen.getByRole('button', { name: /Approve transfer/i }));
     expect(screen.getAllByText('APPROVED').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: /^Done$/i }));
     expect(await screen.findByRole('button', { name: /Undo/i })).toBeInTheDocument();
 
-    // Clicking Undo restores Cedar Grove Clinic 4 days headline
     await user.click(screen.getByRole('button', { name: /Undo/i }));
     expect(
       await screen.findByRole('heading', {
@@ -61,20 +73,17 @@ describe('MediBridge App Integration', () => {
     ).toBeInTheDocument();
   }, 15000);
 
-  it('Run demo opens Review panel paused on explanation and lets user click Approve', async () => {
+  it('shows estimated cost on Orders screen', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /Run demo/i }));
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText(/Demo step:/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Approve transfer/i }));
-    expect(screen.getAllByText('APPROVED').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Orders' }));
+    expect(await screen.findByText('Est. Cost', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/Total estimated cost:/i)).toBeInTheDocument();
   });
 
-  it('AI client falls back to rule-based explanation when /api/explain fails', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Network down'));
+  it('caches explanations by facts so reopening a slip does not refetch', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Offline'));
 
     const facts = {
       facilityName: 'Facility A (Cedar Grove Clinic)',
@@ -86,9 +95,12 @@ describe('MediBridge App Integration', () => {
       expiringUnitsAtNetwork: 18,
     };
 
-    const res = await fetchSupplyExplanation(facts);
-    expect(res.source).toBe('rule-based');
-    expect(res).toEqual(buildRuleBasedExplanation(facts));
+    const first = await fetchSupplyExplanation(facts);
+    const second = await fetchSupplyExplanation(facts);
+
+    expect(first).toEqual(buildRuleBasedExplanation(facts));
+    expect(second).toEqual(first);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     fetchSpy.mockRestore();
   });

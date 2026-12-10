@@ -6,6 +6,14 @@ declare const process: {
   env: Record<string, string | undefined>;
 };
 
+const RATE_WINDOW_MS = 60_000;
+const MAX_REQUESTS_PER_WINDOW = 25;
+const MAX_RATE_LOG_ENTRIES = 500;
+const GEMINI_TIMEOUT_MS = 4500;
+const GEMINI_TEMPERATURE = 0.1;
+const GEMINI_MAX_OUTPUT_TOKENS = 350;
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
 const factsSchema = z.object({
   facilityName: z.string().min(1).max(120),
   medicineName: z.string().min(1).max(160),
@@ -32,13 +40,24 @@ const geminiOutputSchema = z.object({
   riskIfIgnored: z.string().min(1).max(600),
 });
 
-// Simple per-instance sliding window rate limiter
-const RATE_WINDOW_MS = 60_000;
-const MAX_REQUESTS_PER_WINDOW = 25;
 const requestLog = new Map<string, number[]>();
+
+export function pruneStaleRateEntries(now: number): void {
+  for (const [ip, timestamps] of requestLog.entries()) {
+    const active = timestamps.filter((ts) => now - ts < RATE_WINDOW_MS);
+    if (active.length === 0) {
+      requestLog.delete(ip);
+    } else {
+      requestLog.set(ip, active);
+    }
+  }
+}
 
 function isRateLimited(ip: string): boolean {
   const now = Date.now();
+  if (requestLog.size >= MAX_RATE_LOG_ENTRIES) {
+    pruneStaleRateEntries(now);
+  }
   const timestamps = (requestLog.get(ip) ?? []).filter((ts) => now - ts < RATE_WINDOW_MS);
   if (timestamps.length >= MAX_REQUESTS_PER_WINDOW) {
     requestLog.set(ip, timestamps);
@@ -49,8 +68,17 @@ function isRateLimited(ip: string): boolean {
   return false;
 }
 
+export function getRateLogSizeForTest(): number {
+  return requestLog.size;
+}
+
+export function clearRateLogForTest(): void {
+  requestLog.clear();
+}
+
 interface ReqLike {
   method?: string;
+  ip?: string;
   headers: Record<string, string | string[] | undefined>;
   body?: unknown;
 }
@@ -68,13 +96,7 @@ export default async function handler(req: ReqLike, res: ResLike): Promise<void>
     return;
   }
 
-  const forwarded = req.headers['x-forwarded-for'];
-  const clientIp =
-    typeof forwarded === 'string'
-      ? (forwarded.split(',')[0]?.trim() ?? 'unknown')
-      : Array.isArray(forwarded)
-        ? (forwarded[0] ?? 'unknown')
-        : 'unknown';
+  const clientIp = req.ip && req.ip.length > 0 ? req.ip : 'unknown';
 
   if (isRateLimited(clientIp)) {
     res.status(429).json({ error: 'Rate limit exceeded. Try again shortly.' });
@@ -97,9 +119,9 @@ export default async function handler(req: ReqLike, res: ResLike): Promise<void>
     return;
   }
 
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 4500);
+  const timeout = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
   try {
     const prompt = [
@@ -119,8 +141,8 @@ export default async function handler(req: ReqLike, res: ResLike): Promise<void>
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             responseMimeType: 'application/json',
-            temperature: 0.1,
-            maxOutputTokens: 350,
+            temperature: GEMINI_TEMPERATURE,
+            maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
           },
         }),
       },

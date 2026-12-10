@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import compression from 'compression';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import explainHandler from '../api/explain';
+
+const ONE_YEAR_SECONDS = 31_536_000;
 
 const CSP_HEADER = [
   "default-src 'self'",
@@ -19,6 +22,7 @@ export function createServerApp(distDir = path.resolve(process.cwd(), 'dist')): 
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use(compression());
 
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -35,16 +39,40 @@ export function createServerApp(distDir = path.resolve(process.cwd(), 'dist')): 
     await explainHandler(req, res);
   });
 
-  if (fs.existsSync(distDir)) {
-    app.use(express.static(distDir, { index: false }));
+  const indexHtmlPath = path.join(distDir, 'index.html');
+  const hasDist = fs.existsSync(distDir);
+  const hasIndexHtml = hasDist && fs.existsSync(indexHtmlPath);
 
-    const indexHtmlPath = path.join(distDir, 'index.html');
+  if (hasDist) {
+    const assetsDir = path.join(distDir, 'assets');
+    if (fs.existsSync(assetsDir)) {
+      app.use(
+        '/assets',
+        express.static(assetsDir, {
+          immutable: true,
+          maxAge: ONE_YEAR_SECONDS * 1000,
+        }),
+      );
+    }
+
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
+
     app.use((req: Request, res: Response, next: NextFunction) => {
       if (req.method !== 'GET') {
         next();
         return;
       }
-      if (fs.existsSync(indexHtmlPath)) {
+      if (hasIndexHtml) {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(indexHtmlPath);
         return;
       }

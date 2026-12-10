@@ -8,6 +8,13 @@ import {
   TRANSPORT_ROUTES,
 } from '../data/seed';
 import { runSupplyEngine, type EngineSnapshot } from '../domain/engine';
+import {
+  applyTransferApproval,
+  applyTransferRejection,
+  applyUndoApproval,
+  type ApprovalBannerSnapshot,
+  type ApprovalOutcomeSummary,
+} from '../domain/supplyActions';
 import type {
   ApprovedTransfer,
   AuditEntry,
@@ -26,32 +33,7 @@ export interface DecisionTarget {
   medicineId: string;
   focus: 'stockout' | 'expiry';
   isDemoGuidance?: boolean;
-  approvedOutcome?: {
-    fromCode: string;
-    fromName: string;
-    toCode: string;
-    toName: string;
-    quantity: number;
-    unit: string;
-    transitDays: number;
-    beforeDays: number;
-    afterDays: number;
-    unitsSaved: number;
-  };
-}
-
-export interface ApprovalBannerState {
-  approvalId: string;
-  medicineName: string;
-  quantity: number;
-  unit: string;
-  fromCode: string;
-  fromName: string;
-  toCode: string;
-  toName: string;
-  beforeDays: number;
-  afterDays: number;
-  previousBatches: Batch[];
+  approvedOutcome?: ApprovalOutcomeSummary;
 }
 
 interface SupplyContextValue {
@@ -70,7 +52,7 @@ interface SupplyContextValue {
   decisionTarget: DecisionTarget | null;
   openDecision: (facilityId: string, medicineId: string, focus?: 'stockout' | 'expiry') => void;
   closeDecision: () => void;
-  approvalBanner: ApprovalBannerState | null;
+  approvalBanner: ApprovalBannerSnapshot | null;
   undoLastApproval: () => void;
   dismissApprovalBanner: () => void;
   approveTransfer: (recommendationId: string) => boolean;
@@ -103,7 +85,7 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [activeTab, setActiveTabState] = useState<NavTab>('today');
   const [decisionTarget, setDecisionTarget] = useState<DecisionTarget | null>(null);
-  const [approvalBanner, setApprovalBanner] = useState<ApprovalBannerState | null>(null);
+  const [approvalBanner, setApprovalBanner] = useState<ApprovalBannerSnapshot | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
 
   const setActiveTab = useCallback((tab: NavTab) => {
@@ -142,97 +124,32 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const rec = engine.redistributions.find((r) => r.id === recommendationId);
       if (!rec) return false;
 
-      const sourceBatch = batches.find((b) => b.id === rec.batchId);
-      if (!sourceBatch || sourceBatch.quantity < rec.quantity) return false;
-
-      const fromFac = FACILITIES.find((f) => f.id === rec.fromFacilityId);
-      const toFac = FACILITIES.find((f) => f.id === rec.toFacilityId);
-      const med = MEDICINES.find((m) => m.id === rec.medicineId);
-
-      const previousBatches = batches.map((b) => ({ ...b }));
-      const approvalId = `app-${Date.now()}`;
-
-      setBatches((prev) => {
-        const updated = prev
-          .map((b) =>
-            b.id === rec.batchId ? { ...b, quantity: Math.max(0, b.quantity - rec.quantity) } : b,
-          )
-          .filter((b) => b.quantity > 0);
-
-        updated.push({
-          id: `batch-tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          facilityId: rec.toFacilityId,
-          medicineId: rec.medicineId,
-          lotNumber: `${rec.lotNumber}-TX`,
-          quantity: rec.quantity,
-          expiryDate: sourceBatch.expiryDate,
-        });
-        return updated;
+      const result = applyTransferApproval({
+        batches,
+        recommendation: rec,
+        facilities: FACILITIES,
+        medicines: MEDICINES,
+        nowIso: new Date().toISOString(),
       });
+      if (!result) return false;
 
-      const approved: ApprovedTransfer = {
-        id: approvalId,
-        recommendationId: rec.id,
-        medicineId: rec.medicineId,
-        fromFacilityId: rec.fromFacilityId,
-        toFacilityId: rec.toFacilityId,
-        batchId: rec.batchId,
-        quantity: rec.quantity,
-        transitDays: rec.transitDays,
-        approvedAt: new Date().toISOString(),
-        unitsSavedFromExpiry: rec.unitsSavedFromExpiry,
-        preventedStockout: rec.recipientBeforeDaysOfCover <= 7,
-      };
-
-      setApprovedTransfers((prev) => [approved, ...prev]);
-      setAuditLog((prev) => [
-        {
-          id: `audit-${Date.now()}`,
-          timestamp: new Date().toISOString(),
-          type: 'TRANSFER_APPROVED',
-          title: `APPROVED: ${rec.quantity} ${med?.unit ?? 'units'} of ${med?.name ?? rec.medicineId} (${med?.code ?? ''})`,
-          detail: `${fromFac?.name ?? rec.fromFacilityId} (${fromFac?.code ?? ''}) -> ${toFac?.name ?? rec.toFacilityId} (${toFac?.code ?? ''}), ${rec.transitDays} days travel. Stock left: ${rec.recipientBeforeDaysOfCover} -> ${rec.recipientAfterDaysOfCover} days.`,
-        },
-        ...prev,
-      ]);
-
-      setApprovalBanner({
-        approvalId,
-        medicineName: med?.name ?? rec.medicineId,
-        quantity: rec.quantity,
-        unit: med?.unit ?? 'units',
-        fromCode: fromFac?.code ?? rec.fromFacilityId,
-        fromName: fromFac?.name ?? rec.fromFacilityId,
-        toCode: toFac?.code ?? rec.toFacilityId,
-        toName: toFac?.name ?? rec.toFacilityId,
-        beforeDays: rec.recipientBeforeDaysOfCover,
-        afterDays: rec.recipientAfterDaysOfCover,
-        previousBatches,
-      });
+      setBatches(result.updatedBatches);
+      setApprovedTransfers((prev) => [result.approvedTransfer, ...prev]);
+      setAuditLog((prev) => [result.auditEntry, ...prev]);
+      setApprovalBanner(result.banner);
 
       setDecisionTarget((prev) =>
         prev
           ? {
               ...prev,
               isDemoGuidance: false,
-              approvedOutcome: {
-                fromCode: fromFac?.code ?? rec.fromFacilityId,
-                fromName: fromFac?.name ?? rec.fromFacilityId,
-                toCode: toFac?.code ?? rec.toFacilityId,
-                toName: toFac?.name ?? rec.toFacilityId,
-                quantity: rec.quantity,
-                unit: med?.unit ?? 'units',
-                transitDays: rec.transitDays,
-                beforeDays: rec.recipientBeforeDaysOfCover,
-                afterDays: rec.recipientAfterDaysOfCover,
-                unitsSaved: rec.unitsSavedFromExpiry,
-              },
+              approvedOutcome: result.outcome,
             }
           : null,
       );
 
       setLiveAnnouncement(
-        `Transfer approved: ${rec.quantity} ${med?.unit ?? 'units'} moved from ${fromFac?.name ?? rec.fromFacilityId} to ${toFac?.name ?? rec.toFacilityId}.`,
+        `Transfer approved: ${result.outcome.quantity} ${result.outcome.unit} moved from ${result.outcome.fromName} to ${result.outcome.toName}.`,
       );
       return true;
     },
@@ -241,24 +158,20 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const undoLastApproval = useCallback(() => {
     if (!approvalBanner) return;
-    setBatches(approvalBanner.previousBatches);
-    setApprovedTransfers((prev) => prev.filter((t) => t.id !== approvalBanner.approvalId));
+    const result = applyUndoApproval({
+      banner: approvalBanner,
+      approvedTransfers,
+      nowIso: new Date().toISOString(),
+    });
+    setBatches(result.restoredBatches);
+    setApprovedTransfers(result.remainingApprovedTransfers);
     setDecisionTarget(null);
-    setAuditLog((prev) => [
-      {
-        id: `audit-undo-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        type: 'DATA_RESET',
-        title: `UNDONE: ${approvalBanner.quantity} ${approvalBanner.unit} of ${approvalBanner.medicineName}`,
-        detail: `Reverted transfer from ${approvalBanner.fromName} to ${approvalBanner.toName}.`,
-      },
-      ...prev,
-    ]);
+    setAuditLog((prev) => [result.auditEntry, ...prev]);
     setLiveAnnouncement(
       `Undid transfer of ${approvalBanner.quantity} ${approvalBanner.unit} of ${approvalBanner.medicineName}.`,
     );
     setApprovalBanner(null);
-  }, [approvalBanner]);
+  }, [approvalBanner, approvedTransfers]);
 
   const dismissApprovalBanner = useCallback(() => {
     setApprovalBanner(null);
@@ -267,26 +180,23 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const rejectTransfer = useCallback(
     (recommendationId: string) => {
       const rec = engine.redistributions.find((r) => r.id === recommendationId);
-      setRejectedIds((prev) => new Set(prev).add(recommendationId));
-      if (rec) {
-        const med = MEDICINES.find((m) => m.id === rec.medicineId);
-        const fromFac = FACILITIES.find((f) => f.id === rec.fromFacilityId);
-        const toFac = FACILITIES.find((f) => f.id === rec.toFacilityId);
-        setAuditLog((prev) => [
-          {
-            id: `audit-${Date.now()}`,
-            timestamp: new Date().toISOString(),
-            type: 'TRANSFER_REJECTED',
-            title: `REJECTED: ${rec.quantity} ${med?.unit ?? 'units'} of ${med?.name ?? rec.medicineId}`,
-            detail: `Declined proposal ${fromFac?.code ?? rec.fromFacilityId} -> ${toFac?.code ?? rec.toFacilityId}.`,
-          },
-          ...prev,
-        ]);
-        setLiveAnnouncement('Transfer proposal rejected.');
+      if (!rec) {
+        setDecisionTarget(null);
+        return;
       }
+      const result = applyTransferRejection({
+        recommendation: rec,
+        facilities: FACILITIES,
+        medicines: MEDICINES,
+        rejectedIds,
+        nowIso: new Date().toISOString(),
+      });
+      setRejectedIds(result.nextRejectedIds);
+      setAuditLog((prev) => [result.auditEntry, ...prev]);
+      setLiveAnnouncement('Transfer proposal rejected.');
       setDecisionTarget(null);
     },
-    [engine.redistributions],
+    [engine.redistributions, rejectedIds],
   );
 
   const updateSettings = useCallback((partial: Partial<EngineSettings>) => {
@@ -336,32 +246,57 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   }, []);
 
-  const value: SupplyContextValue = {
-    facilities: FACILITIES,
-    medicines: MEDICINES,
-    routes: TRANSPORT_ROUTES,
-    batches,
-    consumption,
-    settings,
-    approvedTransfers,
-    rejectedIds,
-    auditLog,
-    engine,
-    activeTab,
-    setActiveTab,
-    decisionTarget,
-    openDecision,
-    closeDecision,
-    approvalBanner,
-    undoLastApproval,
-    dismissApprovalBanner,
-    approveTransfer,
-    rejectTransfer,
-    updateSettings,
-    resetDemo,
-    runDemoFlow,
-    liveAnnouncement,
-  };
+  const value = useMemo<SupplyContextValue>(
+    () => ({
+      facilities: FACILITIES,
+      medicines: MEDICINES,
+      routes: TRANSPORT_ROUTES,
+      batches,
+      consumption,
+      settings,
+      approvedTransfers,
+      rejectedIds,
+      auditLog,
+      engine,
+      activeTab,
+      setActiveTab,
+      decisionTarget,
+      openDecision,
+      closeDecision,
+      approvalBanner,
+      undoLastApproval,
+      dismissApprovalBanner,
+      approveTransfer,
+      rejectTransfer,
+      updateSettings,
+      resetDemo,
+      runDemoFlow,
+      liveAnnouncement,
+    }),
+    [
+      batches,
+      consumption,
+      settings,
+      approvedTransfers,
+      rejectedIds,
+      auditLog,
+      engine,
+      activeTab,
+      setActiveTab,
+      decisionTarget,
+      openDecision,
+      closeDecision,
+      approvalBanner,
+      undoLastApproval,
+      dismissApprovalBanner,
+      approveTransfer,
+      rejectTransfer,
+      updateSettings,
+      resetDemo,
+      runDemoFlow,
+      liveAnnouncement,
+    ],
+  );
 
   return <SupplyContext.Provider value={value}>{children}</SupplyContext.Provider>;
 };

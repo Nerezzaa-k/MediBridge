@@ -1,6 +1,14 @@
 import React, { useMemo } from 'react';
 import { Check, RotateCcw, X } from 'lucide-react';
 import { StatusBadge, type BadgeVariant } from '../components/StatusBadge';
+import {
+  DEMAND_SURGE_MAX,
+  DEMAND_SURGE_MIN,
+  DEMAND_SURGE_STEP,
+  LOW_STOCK_DAYS,
+  STOCKOUT_CRITICAL_DAYS,
+  SURPLUS_DAYS,
+} from '../domain/constants';
 import { keyFor } from '../domain/redistribution';
 import { buildTodayQueue } from '../domain/todayQueue';
 import { useSupply } from '../state/SupplyContext';
@@ -9,14 +17,14 @@ function getMatrixStatus(
   daysOfCover: number,
   unitsAtRiskOfExpiry: number,
 ): { word: string; variant: BadgeVariant } {
-  if (daysOfCover <= 5) return { word: 'Urgent', variant: 'urgent' };
-  if (daysOfCover <= 10 || unitsAtRiskOfExpiry > 0) {
+  if (daysOfCover <= STOCKOUT_CRITICAL_DAYS) return { word: 'Urgent', variant: 'urgent' };
+  if (daysOfCover <= LOW_STOCK_DAYS || unitsAtRiskOfExpiry > 0) {
     return {
       word: unitsAtRiskOfExpiry > 0 ? 'Surplus' : 'Watch',
       variant: unitsAtRiskOfExpiry > 0 ? 'surplus' : 'watch',
     };
   }
-  if (daysOfCover >= 25) return { word: 'Surplus', variant: 'surplus' };
+  if (daysOfCover >= SURPLUS_DAYS) return { word: 'Surplus', variant: 'surplus' };
   return { word: 'OK', variant: 'ok' };
 }
 
@@ -25,6 +33,8 @@ export const TodayScreen: React.FC = () => {
     facilities,
     medicines,
     engine,
+    settings,
+    updateSettings,
     openDecision,
     approvalBanner,
     undoLastApproval,
@@ -50,19 +60,19 @@ export const TodayScreen: React.FC = () => {
         <section
           role="status"
           aria-label="Recent transfer approval"
-          className="flex flex-col gap-3 rounded-[6px] border border-[#0F5C4D] bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 rounded-[6px] border border-primary bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex items-start gap-3">
-            <Check className="mt-0.5 h-5 w-5 shrink-0 text-[#0F5C4D]" aria-hidden="true" />
-            <div className="text-sm text-[#1C211E]">
+            <Check className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+            <div className="text-sm text-ink">
               <p className="font-semibold">
                 Approved: {approvalBanner.quantity} {approvalBanner.unit} of{' '}
                 {approvalBanner.medicineName} moved from {approvalBanner.fromName} (
                 {approvalBanner.fromCode}) to {approvalBanner.toName} ({approvalBanner.toCode}).
               </p>
-              <p className="mt-0.5 text-[#57605B] tabular-nums">
+              <p className="mt-0.5 text-muted tabular-nums">
                 Days of stock left at {approvalBanner.toName}: {approvalBanner.beforeDays} days →{' '}
-                <strong className="text-[#0F5C4D]">{approvalBanner.afterDays} days</strong>
+                <strong className="text-primary">{approvalBanner.afterDays} days</strong>
               </p>
             </div>
           </div>
@@ -71,7 +81,7 @@ export const TodayScreen: React.FC = () => {
             <button
               type="button"
               onClick={undoLastApproval}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] border border-[#0F5C4D] bg-white px-3.5 py-1.5 text-sm font-semibold text-[#0F5C4D] hover:bg-[#0F5C4D] hover:text-white"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] border border-primary bg-white px-3.5 py-1.5 text-sm font-semibold text-primary hover:bg-primary hover:text-white"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Undo</span>
@@ -80,7 +90,7 @@ export const TodayScreen: React.FC = () => {
               type="button"
               onClick={dismissApprovalBanner}
               aria-label="Dismiss approval notice"
-              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[6px] border border-[#DDD8CC] text-[#57605B] hover:bg-[#F6F4EE]"
+              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[6px] border border-rule text-muted hover:bg-sheet"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -88,19 +98,48 @@ export const TodayScreen: React.FC = () => {
         </section>
       )}
 
-      {/* Headline Sentence + Summary Line */}
-      <section aria-label="Daily summary" className="border-b border-[#DDD8CC] pb-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#57605B]">
-          Daily Supply Ledger
-        </p>
-        <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-[#1C211E] sm:text-4xl">
-          {headline}
-        </h1>
-        <p className="mt-2 text-sm font-medium text-[#57605B] tabular-nums">
-          {stats.shortagesCount} {stats.shortagesCount === 1 ? 'shortage' : 'shortages'} predicted,{' '}
-          {stats.fixableByTransferCount} can be fixed by transfer, {stats.unitsAtRiskOfExpiring}{' '}
-          units at risk of expiring
-        </p>
+      {/* Headline Sentence + Summary Line + Demand Surge Control */}
+      <section
+        aria-label="Daily summary"
+        className="flex flex-col gap-4 border-b border-rule pb-6 lg:flex-row lg:items-end lg:justify-between"
+      >
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-muted">
+            Daily Supply Ledger
+          </p>
+          <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+            {headline}
+          </h1>
+          <p className="mt-2 text-sm font-medium text-muted tabular-nums">
+            {stats.shortagesCount} {stats.shortagesCount === 1 ? 'shortage' : 'shortages'}{' '}
+            predicted, {stats.fixableByTransferCount} can be fixed by transfer,{' '}
+            {stats.unitsAtRiskOfExpiring} units at risk of expiring
+          </p>
+        </div>
+
+        <div className="w-full max-w-xs rounded-[6px] border border-rule bg-white px-4 py-3">
+          <div className="flex items-center justify-between text-xs font-semibold text-ink">
+            <label htmlFor="demand-surge-input">Demand surge</label>
+            <span className="text-primary tabular-nums">
+              {settings.demandSurgeMultiplier.toFixed(2)}x
+            </span>
+          </div>
+          <input
+            id="demand-surge-input"
+            type="range"
+            min={DEMAND_SURGE_MIN}
+            max={DEMAND_SURGE_MAX}
+            step={DEMAND_SURGE_STEP}
+            value={settings.demandSurgeMultiplier}
+            onChange={(e) => updateSettings({ demandSurgeMultiplier: Number(e.target.value) })}
+            className="mt-1.5 h-2 w-full cursor-pointer accent-primary"
+          />
+          <div className="mt-0.5 flex justify-between text-[11px] text-muted tabular-nums">
+            <span>0.7x</span>
+            <span>1.0x normal</span>
+            <span>2.0x</span>
+          </div>
+        </div>
       </section>
 
       {/* Split Layout: Left ~55% Ranked Problem Rows | Right ~45% Stock Table (stacked under 1100px) */}
@@ -108,21 +147,19 @@ export const TodayScreen: React.FC = () => {
         {/* Left (~55% -> 6 cols) */}
         <section aria-label="Prioritized supply actions" className="min-[1100px]:col-span-6">
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-[#57605B]">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">
               Action Queue ({problemRows.length})
             </h2>
-            <span className="text-xs text-[#57605B]">
-              Shortages by days left, then expiry risks
-            </span>
+            <span className="text-xs text-muted">Shortages by days left, then expiry risks</span>
           </div>
 
-          <div className="rounded-[6px] border border-[#DDD8CC] bg-white">
+          <div className="rounded-[6px] border border-rule bg-white">
             {problemRows.length === 0 ? (
-              <div className="p-6 text-base text-[#0F5C4D]">
+              <div className="p-6 text-base text-primary">
                 No urgent stockouts or expiry risks remain today.
               </div>
             ) : (
-              <ul className="divide-y divide-[#DDD8CC]">
+              <ul className="divide-y divide-rule">
                 {problemRows.map((row) => (
                   <li
                     key={row.id}
@@ -132,40 +169,40 @@ export const TodayScreen: React.FC = () => {
                       <div className="w-24 shrink-0">
                         <span
                           className={`block font-serif text-3xl font-bold leading-none tabular-nums ${
-                            row.badgeVariant === 'urgent' ? 'text-[#B3261E]' : 'text-[#8A5300]'
+                            row.badgeVariant === 'urgent' ? 'text-urgent' : 'text-warning'
                           }`}
                         >
                           {row.daysLeft}
                         </span>
-                        <span className="mt-1 block text-xs font-medium text-[#57605B]">
+                        <span className="mt-1 block text-xs font-medium text-muted">
                           {row.focus === 'stockout' ? 'days left' : 'days to expiry'}
                         </span>
                       </div>
 
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-base font-semibold text-[#1C211E]">
+                          <span className="text-base font-semibold text-ink">
                             {row.medicineName}
                           </span>
-                          <span className="text-xs font-medium text-[#57605B]">
+                          <span className="text-xs font-medium text-muted">
                             ({row.medicineCode})
                           </span>
                           <StatusBadge variant={row.badgeVariant} label={row.badgeLabel} />
                         </div>
-                        <p className="text-sm font-medium text-[#1C211E]">
+                        <p className="text-sm font-medium text-ink">
                           {row.facilityName}{' '}
-                          <span className="text-xs font-normal text-[#57605B]">
+                          <span className="text-xs font-normal text-muted">
                             ({row.facilityCode})
                           </span>
                         </p>
-                        <p className="text-sm text-[#57605B]">{row.suggestedFix}</p>
+                        <p className="text-sm text-muted">{row.suggestedFix}</p>
                       </div>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => openDecision(row.facilityId, row.medicineId, row.focus)}
-                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[6px] border border-[#0F5C4D] bg-white px-4 py-2 text-sm font-semibold text-[#0F5C4D] hover:bg-[#0F5C4D] hover:text-white"
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[6px] border border-primary bg-white px-4 py-2 text-sm font-semibold text-primary hover:bg-primary hover:text-white"
                     >
                       Review
                     </button>
@@ -179,35 +216,31 @@ export const TodayScreen: React.FC = () => {
         {/* Right (~45% -> 5 cols): Stock Table */}
         <section aria-label="Stock across facilities" className="min-[1100px]:col-span-5">
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-[#57605B]">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">
               Stock across facilities
             </h2>
-            <span className="text-xs text-[#57605B]">Units and days left</span>
+            <span className="text-xs text-muted">Units and days left</span>
           </div>
 
-          <div className="overflow-x-auto rounded-[6px] border border-[#DDD8CC] bg-white">
+          <div className="overflow-x-auto rounded-[6px] border border-rule bg-white">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#DDD8CC] bg-[#F6F4EE] text-xs font-semibold text-[#57605B]">
+                <tr className="border-b border-rule bg-sheet text-xs font-semibold text-muted">
                   <th className="px-3 py-2.5">Medicine</th>
                   {facilities.map((fac) => (
                     <th key={fac.id} className="px-2 py-2.5 text-right">
-                      <span className="block text-[#1C211E]">{fac.name.split(' ')[0]}</span>
-                      <span className="block text-[10px] font-normal text-[#57605B]">
-                        {fac.code}
-                      </span>
+                      <span className="block text-ink">{fac.name.split(' ')[0]}</span>
+                      <span className="block text-[10px] font-normal text-muted">{fac.code}</span>
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#DDD8CC]">
+              <tbody className="divide-y divide-rule">
                 {medicines.map((med) => (
                   <tr key={med.id}>
-                    <th scope="row" className="px-3 py-3 font-medium text-[#1C211E]">
+                    <th scope="row" className="px-3 py-3 font-medium text-ink">
                       <span className="block text-sm font-semibold">{med.name}</span>
-                      <span className="block text-[11px] font-normal text-[#57605B]">
-                        {med.code}
-                      </span>
+                      <span className="block text-[11px] font-normal text-muted">{med.code}</span>
                     </th>
                     {facilities.map((fac) => {
                       const k = keyFor(fac.id, med.id);
@@ -232,21 +265,21 @@ export const TodayScreen: React.FC = () => {
                               )
                             }
                             aria-label={`${fac.name} (${fac.code}) ${med.name}: ${units} units, ${days} days left, ${status.word}`}
-                            className="w-full rounded-[6px] p-1.5 text-right hover:bg-[#F6F4EE]"
+                            className="w-full rounded-[6px] p-1.5 text-right hover:bg-sheet"
                           >
-                            <span className="block whitespace-nowrap text-xs font-bold text-[#1C211E] tabular-nums">
+                            <span className="block whitespace-nowrap text-xs font-bold text-ink tabular-nums">
                               {units} units
                             </span>
-                            <span className="block whitespace-nowrap text-[11px] text-[#57605B] tabular-nums">
+                            <span className="block whitespace-nowrap text-[11px] text-muted tabular-nums">
                               {days} days
                             </span>
                             <span
                               className={`mt-0.5 inline-block text-[11px] font-semibold ${
                                 status.variant === 'urgent'
-                                  ? 'text-[#B3261E]'
+                                  ? 'text-urgent'
                                   : status.variant === 'watch'
-                                    ? 'text-[#8A5300]'
-                                    : 'text-[#0F5C4D]'
+                                    ? 'text-warning'
+                                    : 'text-primary'
                               }`}
                             >
                               {status.word}

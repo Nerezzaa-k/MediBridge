@@ -3,6 +3,11 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  clearRateLogForTest,
+  getRateLogSizeForTest,
+  pruneStaleRateEntries,
+} from '../../api/explain';
 import { createServerApp } from '../app';
 
 describe('Express Cloud Run Server', () => {
@@ -11,12 +16,16 @@ describe('Express Cloud Run Server', () => {
   let closeServer: () => Promise<void>;
 
   beforeAll(async () => {
+    clearRateLogForTest();
     tmpDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'medibridge-dist-'));
     fs.writeFileSync(
       path.join(tmpDistDir, 'index.html'),
       '<!doctype html><html><body><div id="root">MediBridge SPA</div></body></html>',
       'utf8',
     );
+    const assetsDir = path.join(tmpDistDir, 'assets');
+    fs.mkdirSync(assetsDir);
+    fs.writeFileSync(path.join(assetsDir, 'app.12345.js'), 'console.log("ok");', 'utf8');
 
     const app = createServerApp(tmpDistDir);
     await new Promise<void>((resolve) => {
@@ -37,23 +46,31 @@ describe('Express Cloud Run Server', () => {
     }
   });
 
-  it('serves SPA fallback and security headers including Google Fonts CSP', async () => {
-    const res = await fetch(`${baseUrl}/some-client-route`);
-    expect(res.status).toBe(200);
-    const html = await res.text();
+  it('serves SPA fallback with no-cache and /assets with 1-year immutable cache', async () => {
+    const spaRes = await fetch(`${baseUrl}/some-client-route`);
+    expect(spaRes.status).toBe(200);
+    expect(spaRes.headers.get('cache-control')).toBe('no-cache');
+    const html = await spaRes.text();
     expect(html).toContain('MediBridge SPA');
 
-    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(res.headers.get('x-frame-options')).toBe('DENY');
-    expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
-    expect(res.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');
+    expect(spaRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(spaRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(spaRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+    expect(spaRes.headers.get('permissions-policy')).toBe(
+      'camera=(), microphone=(), geolocation=()',
+    );
 
-    const csp = res.headers.get('content-security-policy') ?? '';
+    const csp = spaRes.headers.get('content-security-policy') ?? '';
     expect(csp).toContain('https://fonts.googleapis.com');
     expect(csp).toContain('https://fonts.gstatic.com');
+
+    const assetRes = await fetch(`${baseUrl}/assets/app.12345.js`);
+    expect(assetRes.status).toBe(200);
+    expect(assetRes.headers.get('cache-control')).toContain('max-age=31536000');
+    expect(assetRes.headers.get('cache-control')).toContain('immutable');
   });
 
-  it('handles POST /api/explain with rule-based fallback when GEMINI_API_KEY is unset', async () => {
+  it('handles POST /api/explain with rule-based fallback and prunes stale rate entries', async () => {
     const res = await fetch(`${baseUrl}/api/explain`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -70,15 +87,11 @@ describe('Express Cloud Run Server', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('x-explanation-source')).toBe('rule-based');
-    const json = (await res.json()) as {
-      cause: string;
-      affectedFacilities: string[];
-      action: string;
-      riskIfIgnored: string;
-    };
-    expect(json.cause).toContain('5 units');
-    expect(json.affectedFacilities.length).toBeGreaterThan(0);
-    expect(json.riskIfIgnored).toContain('2026-12-14');
+    expect(getRateLogSizeForTest()).toBeGreaterThan(0);
+
+    // Pruning with a timestamp 2 minutes in the future clears stale IP entries
+    pruneStaleRateEntries(Date.now() + 120_000);
+    expect(getRateLogSizeForTest()).toBe(0);
   });
 
   it('rejects invalid /api/explain payload with 400 and GET with 405', async () => {

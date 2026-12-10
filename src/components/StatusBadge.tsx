@@ -9,11 +9,11 @@ interface StatusBadgeProps {
 }
 
 const STYLES: Record<BadgeVariant, string> = {
-  urgent: 'border-[#B3261E]/30 bg-[#B3261E]/5 text-[#B3261E]',
-  watch: 'border-[#8A5300]/30 bg-[#8A5300]/5 text-[#8A5300]',
-  expiry: 'border-[#8A5300]/30 bg-[#8A5300]/5 text-[#8A5300]',
-  ok: 'border-[#0F5C4D]/30 bg-[#0F5C4D]/5 text-[#0F5C4D]',
-  surplus: 'border-[#0F5C4D]/30 bg-[#0F5C4D]/5 text-[#0F5C4D]',
+  urgent: 'border-urgent/30 bg-urgent/5 text-urgent',
+  watch: 'border-warning/30 bg-warning/5 text-warning',
+  expiry: 'border-warning/30 bg-warning/5 text-warning',
+  ok: 'border-primary/30 bg-primary/5 text-primary',
+  surplus: 'border-primary/30 bg-primary/5 text-primary',
 };
 
 const ICONS: Record<BadgeVariant, React.ReactNode> = {
