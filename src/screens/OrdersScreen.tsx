@@ -1,16 +1,9 @@
 import React, { useMemo } from 'react';
 import { Download } from 'lucide-react';
 import { StatusBadge } from '../components/StatusBadge';
+import { escapeCsv } from '../domain/csv';
 import { keyFor } from '../domain/redistribution';
 import { useSupply } from '../state/SupplyContext';
-
-function escapeCsv(value: string | number): string {
-  const str = String(value);
-  if (/[",\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 export const OrdersScreen: React.FC = () => {
   const { facilities, medicines, engine } = useSupply();

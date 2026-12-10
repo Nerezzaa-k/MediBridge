@@ -131,6 +131,7 @@ export const TodayScreen: React.FC = () => {
             max={DEMAND_SURGE_MAX}
             step={DEMAND_SURGE_STEP}
             value={settings.demandSurgeMultiplier}
+            aria-valuetext={`${settings.demandSurgeMultiplier.toFixed(2)} times normal`}
             onChange={(e) => updateSettings({ demandSurgeMultiplier: Number(e.target.value) })}
             className="mt-1.5 h-2 w-full cursor-pointer accent-primary"
           />

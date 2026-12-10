@@ -52,15 +52,28 @@ export const FourteenDayTimeline: React.FC<FourteenDayTimelineProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-2 sm:grid-cols-14">
+      <ol className="grid grid-cols-7 gap-2 sm:grid-cols-14">
         {days.map((point) => {
           const isZero = point.projectedStock <= 0;
           const isStockout = point.isStockoutDay;
           const isArrival = transitDays !== null && point.day === transitDays;
+          const statusNote = isArrival
+            ? 'transfer arrives'
+            : isStockout
+              ? 'stockout day'
+              : isZero
+                ? 'out of stock'
+                : 'in stock';
 
           return (
-            <div key={point.day} className="flex flex-col items-center gap-1">
+            <li
+              key={point.day}
+              tabIndex={0}
+              aria-label={`Day ${point.day} (${point.date}): ${point.projectedStock} units, ${statusNote}`}
+              className="flex flex-col items-center gap-1 rounded-[4px] p-0.5"
+            >
               <span
+                aria-hidden="true"
                 className={`flex h-6 w-6 items-center justify-center rounded-full border text-[10px] font-semibold tabular-nums ${
                   isStockout || isZero
                     ? 'border-urgent bg-urgent text-white'
@@ -68,17 +81,16 @@ export const FourteenDayTimeline: React.FC<FourteenDayTimelineProps> = ({
                       ? 'border-2 border-primary bg-white text-primary'
                       : 'border-primary/40 bg-primary/15 text-primary'
                 }`}
-                title={`Day +${point.day} (${point.date}): ${point.projectedStock} units`}
               >
                 {point.day}
               </span>
-              <span className="text-[10px] text-muted tabular-nums">
+              <span aria-hidden="true" className="text-[10px] text-muted tabular-nums">
                 {isArrival ? 'Arr' : isStockout ? 'Out' : `${Math.round(point.projectedStock)}u`}
               </span>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ol>
     </div>
   );
 };

@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+import { escapeCsv } from '../domain/csv';
 import { buildRuleBasedExplanation } from '../domain/explainFallback';
 import { clearExplanationCache, fetchSupplyExplanation } from '../services/explainClient';
 
@@ -78,13 +79,67 @@ describe('MediBridge App Integration', () => {
     ).toBeInTheDocument();
   }, 15000);
 
-  it('shows estimated cost on Orders screen', async () => {
+  it('shows estimated cost on Orders screen and exports properly escaped CSV', async () => {
     const user = userEvent.setup();
+    let capturedBlob: Blob | null = null;
+    const origCreateObjectUrl = URL.createObjectURL;
+    const origRevokeObjectUrl = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      capturedBlob = blob;
+      return 'blob:mock-csv';
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Orders' }));
     expect(await screen.findByText('Est. Cost', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText(/Total estimated cost:/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Export CSV/i }));
+    expect(capturedBlob).not.toBeNull();
+    if (capturedBlob) {
+      const blobToRead = capturedBlob;
+      const csvText = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsText(blobToRead);
+      });
+      expect(csvText).toContain('Medicine,Code,Facility,How Much,Unit,Order By,Estimated Cost (USD),Reason');
+      expect(csvText).toContain('Insulin Glargine');
+    }
+
+    // Verify RFC 4180 CSV escaping for commas, quotes, and newlines
+    expect(escapeCsv('a,b')).toBe('"a,b"');
+    expect(escapeCsv('say "hi"')).toBe('"say ""hi"""');
+    expect(escapeCsv('line1\nline2')).toBe('"line1\nline2"');
+
+    clickSpy.mockRestore();
+    URL.createObjectURL = origCreateObjectUrl;
+    URL.revokeObjectURL = origRevokeObjectUrl;
+  });
+
+  it('rejecting a transfer removes the proposal from Today and logs REJECTED in History', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const reviewButtons = await screen.findAllByRole('button', { name: /^Review$/i });
+    const firstBtn = reviewButtons[0];
+    if (!firstBtn) throw new Error('Expected Review button');
+
+    await user.click(firstBtn);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Reject/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Proposal text for Facility B -> Facility A is removed from Today's first row
+    expect(
+      screen.queryByText(/Move .* from Harborview Health Hub \(Facility B\)/i),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    expect(await screen.findByText(/REJECTED:/i, {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('does not cache fallback results from failed requests so temporary errors can be retried', async () => {

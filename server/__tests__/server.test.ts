@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   clearRateLogForTest,
   getRateLogSizeForTest,
+  isRateLimited,
   pruneStaleRateEntries,
 } from '../../api/explain';
 import { createServerApp } from '../app';
@@ -39,6 +40,12 @@ describe('Express Cloud Run Server', () => {
     });
   });
 
+  afterEach(() => {
+    delete process.env.GEMINI_API_KEY;
+    vi.restoreAllMocks();
+    clearRateLogForTest();
+  });
+
   afterAll(async () => {
     if (closeServer) await closeServer();
     if (tmpDistDir && fs.existsSync(tmpDistDir)) {
@@ -63,6 +70,7 @@ describe('Express Cloud Run Server', () => {
     const csp = spaRes.headers.get('content-security-policy') ?? '';
     expect(csp).toContain('https://fonts.googleapis.com');
     expect(csp).toContain('https://fonts.gstatic.com');
+    expect(csp).not.toContain('unsafe-inline');
 
     const assetRes = await fetch(`${baseUrl}/assets/app.12345.js`);
     expect(assetRes.status).toBe(200);
@@ -104,5 +112,144 @@ describe('Express Cloud Run Server', () => {
 
     const badMethod = await fetch(`${baseUrl}/api/explain`, { method: 'GET' });
     expect(badMethod.status).toBe(405);
+  });
+
+  it('calls Gemini with x-goog-api-key header and returns X-Explanation-Source: gemini on valid response', async () => {
+    process.env.GEMINI_API_KEY = 'test-secret-key';
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('generativelanguage.googleapis.com')) {
+        expect(url).not.toContain('key=');
+        const headers = new Headers(init?.headers);
+        expect(headers.get('x-goog-api-key')).toBe('test-secret-key');
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          cause: '5 units left at Cedar Grove Clinic.',
+                          affectedFacilities: ['Cedar Grove Clinic'],
+                          action: 'Move 13 units from Harborview Health Hub.',
+                          riskIfIgnored: 'Stockout on 2026-12-14.',
+                        }),
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return realFetch(input, init);
+    });
+
+    const res = await fetch(`${baseUrl}/api/explain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        facilityName: 'Cedar Grove Clinic (Facility A)',
+        medicineName: 'Insulin Glargine (Medicine X)',
+        currentStock: 5,
+        projectedDailyDemand: 1.25,
+        daysOfCover: 4,
+        stockoutDate: '2026-12-14',
+        expiringUnitsAtNetwork: 18,
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-explanation-source')).toBe('gemini');
+    const json = (await res.json()) as { cause: string };
+    expect(json.cause).toContain('5 units left');
+    expect(fetchSpy).toHaveBeenCalled();
+  });
+
+  it('falls back to deterministic rule-based explanation on malformed Gemini JSON', async () => {
+    process.env.GEMINI_API_KEY = 'test-secret-key';
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: '{not-valid-json' }] } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return realFetch(input, init);
+    });
+
+    const res = await fetch(`${baseUrl}/api/explain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        facilityName: 'Cedar Grove Clinic (Facility A)',
+        medicineName: 'Insulin Glargine (Medicine X)',
+        currentStock: 5,
+        projectedDailyDemand: 1.25,
+        daysOfCover: 4,
+        stockoutDate: '2026-12-14',
+        expiringUnitsAtNetwork: 18,
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-explanation-source')).toBe('rule-based');
+    const json = (await res.json()) as { source: string; cause: string };
+    expect(json.source).toBe('rule-based');
+    expect(json.cause).toContain('5 units');
+  });
+
+  it('returns HTTP 429 when rate limit is exceeded', async () => {
+    const payload = JSON.stringify({
+      facilityName: 'Cedar Grove Clinic (Facility A)',
+      medicineName: 'Insulin Glargine (Medicine X)',
+      currentStock: 5,
+      projectedDailyDemand: 1.25,
+      daysOfCover: 4,
+      stockoutDate: '2026-12-14',
+      expiringUnitsAtNetwork: 18,
+    });
+
+    for (let i = 0; i < 25; i++) {
+      const okRes = await fetch(`${baseUrl}/api/explain`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      expect(okRes.status).toBe(200);
+    }
+
+    const limitedRes = await fetch(`${baseUrl}/api/explain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+    });
+    expect(limitedRes.status).toBe(429);
+  });
+
+  it('prunes stale IPs first and evicts oldest active IP deterministically when at maxEntries', () => {
+    const t0 = 1_000_000;
+    expect(isRateLimited('10.0.0.1', t0, 2)).toBe(false);
+    expect(isRateLimited('10.0.0.2', t0 + 50_000, 2)).toBe(false);
+    expect(getRateLogSizeForTest()).toBe(2);
+
+    // At t0 + 70_000, 10.0.0.1 is stale (>60s) and pruned before inserting 10.0.0.3
+    expect(isRateLimited('10.0.0.3', t0 + 70_000, 2)).toBe(false);
+    expect(getRateLogSizeForTest()).toBe(2);
+
+    // Both 10.0.0.2 and 10.0.0.3 are active; inserting 10.0.0.4 evicts oldest (10.0.0.2)
+    expect(isRateLimited('10.0.0.4', t0 + 75_000, 2)).toBe(false);
+    expect(getRateLogSizeForTest()).toBe(2);
   });
 });

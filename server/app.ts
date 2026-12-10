@@ -9,7 +9,7 @@ const ONE_YEAR_SECONDS = 31_536_000;
 const CSP_HEADER = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "style-src 'self' https://fonts.googleapis.com",
   "img-src 'self' data:",
   "font-src 'self' data: https://fonts.gstatic.com",
   "connect-src 'self'",

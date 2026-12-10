@@ -1,5 +1,7 @@
-import { diffDays } from './dateUtils';
+import { parseIsoDate } from './dateUtils';
 import type { Batch, BatchExpiryAnalysis, ExpiryAction, ExpirySummary } from './types';
+
+const MS_PER_DAY = 86_400_000;
 
 export function analyzeExpiryFefo(
   facilityId: string,
@@ -8,18 +10,25 @@ export function analyzeExpiryFefo(
   projectedDailyDemand: number,
   asOfDate: string,
 ): ExpirySummary {
-  const facilityBatches = batches
-    .filter((b) => b.facilityId === facilityId && b.medicineId === medicineId && b.quantity > 0)
-    .slice()
-    .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+  const facilityBatches: Batch[] = [];
+  for (const b of batches) {
+    if (b.facilityId === facilityId && b.medicineId === medicineId && b.quantity > 0) {
+      facilityBatches.push(b);
+    }
+  }
+  facilityBatches.sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
 
+  const asOfMs = parseIsoDate(asOfDate).getTime();
   let cumulativeDaysConsumed = 0;
+  let totalUnitsAtRisk = 0;
+  let expiringWithin30Days = 0;
   const analyses: BatchExpiryAnalysis[] = [];
 
   for (const batch of facilityBatches) {
-    const daysUntilExpiry = diffDays(asOfDate, batch.expiryDate);
+    const daysUntilExpiry = Math.round((parseIsoDate(batch.expiryDate).getTime() - asOfMs) / MS_PER_DAY);
 
     if (daysUntilExpiry <= 0) {
+      totalUnitsAtRisk += batch.quantity;
       analyses.push({
         batchId: batch.id,
         lotNumber: batch.lotNumber,
@@ -35,10 +44,15 @@ export function analyzeExpiryFefo(
       continue;
     }
 
+    if (daysUntilExpiry <= 30) {
+      expiringWithin30Days += batch.quantity;
+    }
+
     const availableDays = Math.max(0, daysUntilExpiry - cumulativeDaysConsumed);
     const maxConsumable = Math.floor(availableDays * projectedDailyDemand);
     const unitsConsumedBeforeExpiry = Math.min(batch.quantity, maxConsumable);
     const unitsAtRiskOfExpiry = Math.max(0, batch.quantity - unitsConsumedBeforeExpiry);
+    totalUnitsAtRisk += unitsAtRiskOfExpiry;
 
     if (projectedDailyDemand > 0) {
       cumulativeDaysConsumed += unitsConsumedBeforeExpiry / projectedDailyDemand;
@@ -66,11 +80,6 @@ export function analyzeExpiryFefo(
       recommendedAction,
     });
   }
-
-  const totalUnitsAtRisk = analyses.reduce((sum, a) => sum + a.unitsAtRiskOfExpiry, 0);
-  const expiringWithin30Days = analyses
-    .filter((a) => a.daysUntilExpiry > 0 && a.daysUntilExpiry <= 30)
-    .reduce((sum, a) => sum + a.quantity, 0);
 
   return {
     facilityId,

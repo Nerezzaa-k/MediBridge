@@ -8,7 +8,7 @@ declare const process: {
 
 const RATE_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 25;
-const MAX_RATE_LOG_ENTRIES = 500;
+const DEFAULT_MAX_RATE_LOG_ENTRIES = 500;
 const GEMINI_TIMEOUT_MS = 4500;
 const GEMINI_TEMPERATURE = 0.1;
 const GEMINI_MAX_OUTPUT_TOKENS = 350;
@@ -53,18 +53,42 @@ export function pruneStaleRateEntries(now: number): void {
   }
 }
 
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  if (requestLog.size >= MAX_RATE_LOG_ENTRIES) {
-    pruneStaleRateEntries(now);
-  }
-  const timestamps = (requestLog.get(ip) ?? []).filter((ts) => now - ts < RATE_WINDOW_MS);
-  if (timestamps.length >= MAX_REQUESTS_PER_WINDOW) {
-    requestLog.set(ip, timestamps);
+export function getConfiguredMaxRateEntries(): number {
+  const raw = Number(process.env.RATE_LIMIT_MAX_ENTRIES);
+  return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_MAX_RATE_LOG_ENTRIES;
+}
+
+/**
+ * Checks and records a rate-limit hit for `ip`.
+ * Eviction policy when at `maxEntries`:
+ * 1. Prune all expired entries across the map.
+ * 2. If still at/above `maxEntries` for a new IP, evict the oldest-inserted IP (FIFO).
+ */
+export function isRateLimited(
+  ip: string,
+  now = Date.now(),
+  maxEntries = getConfiguredMaxRateEntries(),
+): boolean {
+  const existing = requestLog.get(ip);
+  const active = existing ? existing.filter((ts) => now - ts < RATE_WINDOW_MS) : [];
+
+  if (active.length >= MAX_REQUESTS_PER_WINDOW) {
+    requestLog.set(ip, active);
     return true;
   }
-  timestamps.push(now);
-  requestLog.set(ip, timestamps);
+
+  if (!existing && requestLog.size >= maxEntries) {
+    pruneStaleRateEntries(now);
+    if (requestLog.size >= maxEntries) {
+      const oldestIp = requestLog.keys().next().value;
+      if (oldestIp !== undefined) {
+        requestLog.delete(oldestIp);
+      }
+    }
+  }
+
+  active.push(now);
+  requestLog.set(ip, active);
   return false;
 }
 
