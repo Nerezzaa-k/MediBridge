@@ -19,19 +19,22 @@ import type {
   TransportRoute,
 } from '../domain/types';
 
-export type NavTab =
-  | 'dashboard'
-  | 'inventory'
-  | 'predictions'
-  | 'redistribution'
-  | 'procurement'
-  | 'reports'
-  | 'settings';
+export type NavTab = 'today' | 'stock' | 'orders';
 
-export interface DemoBannerState {
-  active: boolean;
-  step: number;
-  message: string;
+export interface DecisionTarget {
+  facilityId: string;
+  medicineId: string;
+  focus: 'stockout' | 'expiry';
+  approvedOutcome?: {
+    fromName: string;
+    toName: string;
+    quantity: number;
+    unit: string;
+    beforeDays: number;
+    afterDays: number;
+    unitsSaved: number;
+    isDemo?: boolean;
+  };
 }
 
 interface SupplyContextValue {
@@ -47,11 +50,9 @@ interface SupplyContextValue {
   engine: EngineSnapshot;
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
-  selectedFacilityId: string;
-  setSelectedFacilityId: (id: string) => void;
-  selectedMedicineId: string;
-  setSelectedMedicineId: (id: string) => void;
-  demoBanner: DemoBannerState;
+  decisionTarget: DecisionTarget | null;
+  openDecision: (facilityId: string, medicineId: string, focus?: 'stockout' | 'expiry') => void;
+  closeDecision: () => void;
   approveTransfer: (recommendationId: string) => boolean;
   rejectTransfer: (recommendationId: string) => void;
   updateSettings: (partial: Partial<EngineSettings>) => void;
@@ -75,20 +76,30 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: 'audit-init',
       timestamp: `${SIMULATED_AS_OF_DATE}T08:00:00Z`,
       type: 'DATA_RESET',
-      title: 'Simulated supply network initialized',
-      detail: 'Loaded 5 facilities, 24 medicines, and 90 days of deterministic consumption.',
+      title: 'Simulated supply network loaded',
+      detail: '4 clinics & hubs, 8 essential medicines, 90 days of daily usage.',
     },
   ]);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
-  const [selectedFacilityId, setSelectedFacilityId] = useState<string>('fac-a');
-  const [selectedMedicineId, setSelectedMedicineId] = useState<string>('med-x');
-  const [demoBanner, setDemoBanner] = useState<DemoBannerState>({
-    active: false,
-    step: 0,
-    message: '',
-  });
+  const [activeTab, setActiveTabState] = useState<NavTab>('today');
+  const [decisionTarget, setDecisionTarget] = useState<DecisionTarget | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
+
+  const setActiveTab = useCallback((tab: NavTab) => {
+    setActiveTabState(tab);
+    setDecisionTarget(null);
+  }, []);
+
+  const openDecision = useCallback(
+    (facilityId: string, medicineId: string, focus: 'stockout' | 'expiry' = 'stockout') => {
+      setDecisionTarget({ facilityId, medicineId, focus });
+    },
+    [],
+  );
+
+  const closeDecision = useCallback(() => {
+    setDecisionTarget(null);
+  }, []);
 
   const engine = useMemo(
     () =>
@@ -155,14 +166,31 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           id: `audit-${Date.now()}`,
           timestamp: new Date().toISOString(),
           type: 'TRANSFER_APPROVED',
-          title: `Approved transfer: ${rec.quantity} ${med?.unit ?? 'units'} of ${med?.name ?? rec.medicineId}`,
-          detail: `${fromFac?.code ?? rec.fromFacilityId} -> ${toFac?.code ?? rec.toFacilityId} (${rec.transitDays}d transit). Cover raised from ${rec.recipientBeforeDaysOfCover}d to ${rec.recipientAfterDaysOfCover}d.`,
+          title: `Moved ${rec.quantity} ${med?.unit ?? 'units'} of ${med?.name ?? rec.medicineId}`,
+          detail: `${fromFac?.name ?? rec.fromFacilityId} → ${toFac?.name ?? rec.toFacilityId} (${rec.transitDays}d travel). Stock left: ${rec.recipientBeforeDaysOfCover}d → ${rec.recipientAfterDaysOfCover}d.`,
         },
         ...prev,
       ]);
 
+      setDecisionTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              approvedOutcome: {
+                fromName: fromFac?.name ?? rec.fromFacilityId,
+                toName: toFac?.name ?? rec.toFacilityId,
+                quantity: rec.quantity,
+                unit: med?.unit ?? 'units',
+                beforeDays: rec.recipientBeforeDaysOfCover,
+                afterDays: rec.recipientAfterDaysOfCover,
+                unitsSaved: rec.unitsSavedFromExpiry,
+              },
+            }
+          : null,
+      );
+
       setLiveAnnouncement(
-        `Transfer approved: ${rec.quantity} units moved from ${fromFac?.code ?? rec.fromFacilityId} to ${toFac?.code ?? rec.toFacilityId}.`,
+        `Transfer approved: ${rec.quantity} ${med?.unit ?? 'units'} moved from ${fromFac?.name ?? rec.fromFacilityId} to ${toFac?.name ?? rec.toFacilityId}.`,
       );
       return true;
     },
@@ -181,12 +209,13 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             timestamp: new Date().toISOString(),
             type: 'TRANSFER_REJECTED',
             title: `Dismissed transfer for ${med?.name ?? rec.medicineId}`,
-            detail: `Rejected ${rec.quantity} units from ${rec.fromFacilityId} to ${rec.toFacilityId}.`,
+            detail: `Rejected moving ${rec.quantity} units from ${rec.fromFacilityId} to ${rec.toFacilityId}.`,
           },
           ...prev,
         ]);
-        setLiveAnnouncement(`Transfer recommendation dismissed.`);
+        setLiveAnnouncement('Transfer recommendation dismissed.');
       }
+      setDecisionTarget(null);
     },
     [engine.redistributions],
   );
@@ -198,10 +227,10 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: `audit-${Date.now()}`,
         timestamp: new Date().toISOString(),
         type: 'SETTINGS_CHANGED',
-        title: 'Engine parameters updated',
-        detail: `Updated: ${Object.entries(partial)
+        title: 'Demand surge updated',
+        detail: Object.entries(partial)
           .map(([k, v]) => `${k}=${v}`)
-          .join(', ')}`,
+          .join(', '),
       },
       ...prev,
     ]);
@@ -214,17 +243,15 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSettings(DEFAULT_SETTINGS);
     setApprovedTransfers([]);
     setRejectedIds(new Set());
-    setSelectedFacilityId('fac-a');
-    setSelectedMedicineId('med-x');
-    setDemoBanner({ active: false, step: 0, message: '' });
+    setDecisionTarget(null);
+    setActiveTabState('today');
     setAuditLog((prev) => [
       {
         id: `audit-${Date.now()}`,
         timestamp: new Date().toISOString(),
         type: 'DATA_RESET',
-        title: 'Demo dataset reset',
-        detail:
-          'Restored baseline simulated inventory (Facility A: 5u, Facility B: 100u, Facility C: 20u).',
+        title: 'Simulated data reset',
+        detail: 'Restored baseline stock across all 4 facilities and 8 medicines.',
       },
       ...prev,
     ]);
@@ -247,21 +274,18 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const demoRec = freshEngine.redistributions.find(
       (r) => r.medicineId === 'med-x' && r.fromFacilityId === 'fac-b' && r.toFacilityId === 'fac-a',
     );
+    const fromFac = FACILITIES.find((f) => f.id === 'fac-b');
+    const toFac = FACILITIES.find((f) => f.id === 'fac-a');
+    const med = MEDICINES.find((m) => m.id === 'med-x');
 
     setBatches(fresh.batches);
     setConsumption(fresh.consumption);
     setSettings(DEFAULT_SETTINGS);
     setRejectedIds(new Set());
-    setSelectedFacilityId('fac-a');
-    setSelectedMedicineId('med-x');
-    setActiveTab('dashboard');
+    setActiveTabState('today');
 
     if (!demoRec) {
-      setDemoBanner({
-        active: true,
-        step: 1,
-        message: 'Demo inspected Facility A stockout risk for Medicine X.',
-      });
+      setDecisionTarget({ facilityId: 'fac-a', medicineId: 'med-x', focus: 'stockout' });
       return;
     }
 
@@ -275,7 +299,7 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         )
         .filter((b) => b.quantity > 0);
       updatedBatches.push({
-        id: `batch-demo-tx`,
+        id: 'batch-demo-tx',
         facilityId: demoRec.toFacilityId,
         medicineId: demoRec.medicineId,
         lotNumber: `${demoRec.lotNumber}-TX`,
@@ -304,18 +328,28 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           id: `audit-demo-${Date.now()}`,
           timestamp: new Date().toISOString(),
           type: 'DEMO_EXECUTED',
-          title: 'Demo scenario executed: Facility A Medicine X stockout resolved',
-          detail: `Detected 4d cover at Facility A -> Matched near-expiry surplus at Facility B -> Approved ${demoRec.quantity} units (${demoRec.transitDays}d transit) -> Cover raised to ${demoRec.recipientAfterDaysOfCover}d (Green).`,
+          title: 'Demo: Cedar Grove Insulin Glargine stockout resolved',
+          detail: `Approved ${demoRec.quantity} ${med?.unit ?? 'vials'} from ${fromFac?.name ?? 'Harborview'} (${demoRec.transitDays}d travel). Stock left: ${demoRec.recipientBeforeDaysOfCover}d → ${demoRec.recipientAfterDaysOfCover}d.`,
         },
         ...prev,
       ]);
-      setDemoBanner({
-        active: true,
-        step: 4,
-        message: `Demo complete: Facility A Medicine X stockout (${demoRec.recipientBeforeDaysOfCover}d cover) resolved via ${demoRec.quantity}-unit transfer from Facility B (${demoRec.unitsSavedFromExpiry} units saved from expiry). Status is now Healthy (Green: ${demoRec.recipientAfterDaysOfCover}d cover).`,
+      setDecisionTarget({
+        facilityId: 'fac-a',
+        medicineId: 'med-x',
+        focus: 'stockout',
+        approvedOutcome: {
+          fromName: fromFac?.name ?? 'Harborview Health Hub',
+          toName: toFac?.name ?? 'Cedar Grove Clinic',
+          quantity: demoRec.quantity,
+          unit: med?.unit ?? 'vials',
+          beforeDays: demoRec.recipientBeforeDaysOfCover,
+          afterDays: demoRec.recipientAfterDaysOfCover,
+          unitsSaved: demoRec.unitsSavedFromExpiry,
+          isDemo: true,
+        },
       });
       setLiveAnnouncement(
-        `Demo complete. Facility A Medicine X risk turned green at ${demoRec.recipientAfterDaysOfCover} days of cover.`,
+        `Demo complete. ${toFac?.name ?? 'Cedar Grove Clinic'} now has ${demoRec.recipientAfterDaysOfCover} days of stock left.`,
       );
     }
   }, []);
@@ -333,11 +367,9 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     engine,
     activeTab,
     setActiveTab,
-    selectedFacilityId,
-    setSelectedFacilityId,
-    selectedMedicineId,
-    setSelectedMedicineId,
-    demoBanner,
+    decisionTarget,
+    openDecision,
+    closeDecision,
     approveTransfer,
     rejectTransfer,
     updateSettings,

@@ -6,54 +6,71 @@ import { buildRuleBasedExplanation } from '../domain/explainFallback';
 import { fetchSupplyExplanation } from '../services/explainClient';
 
 describe('MediBridge App Integration', () => {
-  it('renders dashboard KPIs, skip link, and simulated data label', async () => {
+  it('renders Today headline, 3 nav items, skip link, and at most 3 action cards', async () => {
     render(<App />);
     expect(screen.getByText('Skip to main content')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All Stock' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Order List' })).toBeInTheDocument();
+    expect(screen.getByText('Simulated data')).toBeInTheDocument();
+
     expect(
-      screen.getByText('Preventing medicine stockouts before they happen'),
+      await screen.findByText(/will run out this week/i, {}, { timeout: 5000 }),
     ).toBeInTheDocument();
-    expect(await screen.findByText('Medicines Tracked', {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByText('At Risk Within 7 Days')).toBeInTheDocument();
-    expect(screen.getByText('Expiring Within 30 Days')).toBeInTheDocument();
-    expect(screen.getByText('Suggested Transfers')).toBeInTheDocument();
+
+    const reviewButtons = screen.getAllByRole('button', { name: /Review fix/i });
+    expect(reviewButtons.length).toBeGreaterThan(0);
+    expect(reviewButtons.length).toBeLessThanOrEqual(3);
   });
 
-  it('approving a transfer updates KPIs and records impact in Reports', async () => {
+  it('opens Decision View from Review fix and approves transfer live', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    const takeActionBtns = await screen.findAllByRole('button', { name: /Take Action/i });
-    expect(takeActionBtns.length).toBeGreaterThan(0);
-
-    const firstBtn = takeActionBtns[0];
+    const reviewButtons = await screen.findAllByRole('button', { name: /Review fix/i });
+    const firstBtn = reviewButtons[0];
     expect(firstBtn).toBeDefined();
     if (firstBtn) {
       await user.click(firstBtn);
     }
 
-    // Navigate to Reports and verify approved transfer is logged
-    await user.click(screen.getByRole('button', { name: /Reports/i }));
-    expect(await screen.findByText('Supply Chain Audit Log')).toBeInTheDocument();
-    expect(screen.getByText(/Approved transfer:/i)).toBeInTheDocument();
-  });
+    expect(await screen.findByText(/1\. Problem/i, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/2\. Why/i)).toBeInTheDocument();
+    expect(screen.getByText(/3\. Fix/i)).toBeInTheDocument();
+    expect(screen.getByText(/4\. Decide/i)).toBeInTheDocument();
 
-  it('Run demo button resolves Facility A Medicine X stockout and turns status green', async () => {
+    await user.click(screen.getByRole('button', { name: /Approve transfer/i }));
+    expect(await screen.findByRole('heading', { name: /Transfer approved/i })).toBeInTheDocument();
+  }, 20000);
+
+  it('navigates to All Stock grid and Order List', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    const runDemoBtn = screen.getByRole('button', { name: /Run demo/i });
-    await user.click(runDemoBtn);
+    await user.click(screen.getByRole('button', { name: 'All Stock' }));
+    expect(await screen.findByText('Insulin Glargine', {}, { timeout: 5000 })).toBeInTheDocument();
 
-    expect(await screen.findByText('Guided Demo Executed')).toBeInTheDocument();
-    expect(screen.getByText(/Status is now Healthy \(Green:/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Order List' }));
+    expect(await screen.findByRole('button', { name: /Export CSV/i })).toBeInTheDocument();
+  });
+
+  it('Run demo button resolves Cedar Grove Insulin Glargine stockout with clear outcome', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Run demo/i }));
+    expect(
+      await screen.findByText(/Demo complete: Transfer approved/i, {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/What changed:/i)).toBeInTheDocument();
   });
 
   it('AI client falls back to rule-based explanation when /api/explain fails', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Network down'));
 
     const facts = {
-      facilityName: 'Facility A',
-      medicineName: 'Medicine X',
+      facilityName: 'Cedar Grove Clinic',
+      medicineName: 'Insulin Glargine',
       currentStock: 5,
       projectedDailyDemand: 1.3,
       daysOfCover: 3.8,

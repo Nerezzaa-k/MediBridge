@@ -1,7 +1,7 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Clock, ShoppingCart } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Sparkles } from 'lucide-react';
 
-export type BadgeVariant = 'stockout' | 'expiry' | 'surplus' | 'procurement' | 'low';
+export type BadgeVariant = 'urgent' | 'watch' | 'ok' | 'surplus' | 'expiry';
 
 interface StatusBadgeProps {
   variant: BadgeVariant;
@@ -9,24 +9,24 @@ interface StatusBadgeProps {
 }
 
 const STYLES: Record<BadgeVariant, string> = {
-  stockout: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-  expiry: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-  surplus: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-  procurement: 'bg-purple-500/15 text-purple-300 border-purple-500/40',
-  low: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+  urgent: 'bg-rose-50 text-rose-800 border-rose-200',
+  watch: 'bg-amber-50 text-amber-800 border-amber-200',
+  expiry: 'bg-amber-50 text-amber-800 border-amber-200',
+  ok: 'bg-teal-50 text-teal-800 border-teal-200',
+  surplus: 'bg-emerald-50 text-emerald-800 border-emerald-200',
 };
 
 const ICONS: Record<BadgeVariant, React.ReactNode> = {
-  stockout: <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
-  expiry: <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
-  surplus: <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
-  procurement: <ShoppingCart className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
-  low: <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
+  urgent: <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />,
+  watch: <Clock className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />,
+  expiry: <Clock className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />,
+  ok: <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />,
+  surplus: <Sparkles className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />,
 };
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ variant, label }) => (
   <span
-    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${STYLES[variant]}`}
+    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium ${STYLES[variant]}`}
   >
     {ICONS[variant]}
     <span>{label}</span>

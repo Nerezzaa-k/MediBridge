@@ -4,7 +4,6 @@ import {
   Line,
   LineChart,
   ReferenceDot,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -16,31 +15,28 @@ interface ForecastChartProps {
   forecast: ForecastResult | undefined;
   facilityName: string;
   medicineName: string;
-  safetyStockDays: number;
 }
 
 export const ForecastChart: React.FC<ForecastChartProps> = ({
   forecast,
   facilityName,
   medicineName,
-  safetyStockDays,
 }) => {
   if (!forecast) {
-    return <p className="text-sm text-slate-400">No forecast data available.</p>;
+    return <p className="text-base text-slate-600">No forecast data available.</p>;
   }
 
   const stockoutPoint = forecast.projectionSeries.find((p) => p.isStockoutDay);
-  const safetyUnits = Math.ceil(forecast.projectedDailyDemand * safetyStockDays);
 
   return (
     <div className="flex flex-col gap-2">
       <div
-        className="h-56 w-full"
+        className="h-52 w-full"
         role="region"
-        aria-label={`14-day stockout forecast chart for ${medicineName} at ${facilityName}. ${
+        aria-label={`14-day stock projection chart for ${medicineName} at ${facilityName}. ${
           forecast.stockoutDate
-            ? `Projected stockout on ${forecast.stockoutDate}.`
-            : `No stockout projected within ${forecast.projectionSeries.length - 1} days.`
+            ? `Projected to reach zero on ${forecast.stockoutDate}.`
+            : 'Stock remains above zero for the next 14 days.'
         }`}
       >
         <ResponsiveContainer width="100%" height="100%">
@@ -48,54 +44,43 @@ export const ForecastChart: React.FC<ForecastChartProps> = ({
             data={forecast.projectionSeries}
             margin={{ top: 12, right: 16, left: 0, bottom: 4 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
             <XAxis
               dataKey="day"
-              tickFormatter={(d: number) => `D+${d}`}
-              stroke="#94a3b8"
-              fontSize={11}
+              tickFormatter={(d: number) => (d === 0 ? 'Today' : `Day ${d}`)}
+              stroke="#64748b"
+              fontSize={12}
             />
-            <YAxis stroke="#94a3b8" fontSize={11} width={38} />
+            <YAxis stroke="#64748b" fontSize={12} width={40} />
             <Tooltip
               contentStyle={{
-                backgroundColor: '#0b1324',
-                borderColor: '#334155',
+                backgroundColor: '#ffffff',
+                borderColor: '#cbd5e1',
                 borderRadius: '0.5rem',
-                color: '#f1f5f9',
-                fontSize: '12px',
+                color: '#0f172a',
+                fontSize: '14px',
               }}
-              formatter={(value: number) => [`${value} units`, 'Projected stock']}
+              formatter={(value: number) => [`${value} units`, 'Estimated stock']}
               labelFormatter={(day: number, payload) => {
                 const date = payload?.[0]?.payload?.date as string | undefined;
-                return `Day +${day}${date ? ` (${date})` : ''}`;
-              }}
-            />
-            <ReferenceLine
-              y={safetyUnits}
-              stroke="#a855f7"
-              strokeDasharray="4 4"
-              label={{
-                value: `Safety (${safetyUnits}u)`,
-                position: 'insideTopRight',
-                fill: '#d8b4fe',
-                fontSize: 10,
+                return `${day === 0 ? 'Today' : `Day +${day}`}${date ? ` (${date})` : ''}`;
               }}
             />
             <Line
               type="monotone"
               dataKey="projectedStock"
-              stroke="#38bdf8"
-              strokeWidth={2.5}
+              stroke="#0d9488"
+              strokeWidth={3}
               dot={false}
-              activeDot={{ r: 5, fill: '#38bdf8' }}
+              activeDot={{ r: 5, fill: '#0d9488' }}
             />
             {stockoutPoint && (
               <ReferenceDot
                 x={stockoutPoint.day}
                 y={stockoutPoint.projectedStock}
                 r={6}
-                fill="#f43f5e"
-                stroke="#ffe4e6"
+                fill="#e11d48"
+                stroke="#ffffff"
                 strokeWidth={2}
               />
             )}
@@ -103,21 +88,20 @@ export const ForecastChart: React.FC<ForecastChartProps> = ({
         </ResponsiveContainer>
       </div>
 
-      <p className="text-xs text-slate-400">
+      <p className="text-sm text-slate-600">
         {stockoutPoint ? (
           <>
-            <span className="font-semibold text-rose-300">
-              Stockout marker on Day +{stockoutPoint.day} ({stockoutPoint.date})
+            <span className="font-semibold text-rose-700">
+              Reaches 0 units in {stockoutPoint.day} days ({stockoutPoint.date})
             </span>{' '}
-            · Demand: {forecast.projectedDailyDemand} units/day · Confidence: {forecast.confidence}
+            at {forecast.projectedDailyDemand} units used per day.
           </>
         ) : (
           <>
-            <span className="font-semibold text-emerald-300">
-              No stockout within forecast window
+            <span className="font-semibold text-teal-700">
+              {forecast.daysOfCover} days of stock left
             </span>{' '}
-            · {forecast.daysOfCover} days of cover · Demand: {forecast.projectedDailyDemand}{' '}
-            units/day
+            at {forecast.projectedDailyDemand} units used per day.
           </>
         )}
       </p>
