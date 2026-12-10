@@ -127,6 +127,7 @@ describe('Redistribution Engine Constraints', () => {
   ];
   const coldMed: Medicine = {
     id: 'm1',
+    code: 'Med 1',
     name: 'Cold Med',
     category: 'Endocrine',
     unit: 'vials',

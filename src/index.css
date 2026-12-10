@@ -5,18 +5,23 @@
 @layer base {
   html {
     color-scheme: light;
-    font-size: 16px;
-  }
-
-  body {
-    font-size: 1rem;
-    line-height: 1.5;
+    font-family:
+      'IBM Plex Sans',
+      system-ui,
+      -apple-system,
+      sans-serif;
+    background-color: #f6f4ee;
+    color: #1c211e;
   }
 
   :focus-visible {
-    outline: 2px solid #0f766e;
+    outline: 2px solid #0f5c4d;
     outline-offset: 2px;
   }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .sr-only-focusable:not(:focus):not(:focus-within) {

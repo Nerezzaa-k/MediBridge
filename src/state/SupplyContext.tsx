@@ -19,17 +19,20 @@ import type {
   TransportRoute,
 } from '../domain/types';
 
-export type NavTab = 'today' | 'stock' | 'orders';
+export type NavTab = 'today' | 'stock' | 'orders' | 'history';
 
 export interface DecisionTarget {
   facilityId: string;
   medicineId: string;
   focus: 'stockout' | 'expiry';
   approvedOutcome?: {
+    fromCode: string;
     fromName: string;
+    toCode: string;
     toName: string;
     quantity: number;
     unit: string;
+    transitDays: number;
     beforeDays: number;
     afterDays: number;
     unitsSaved: number;
@@ -76,8 +79,8 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: 'audit-init',
       timestamp: `${SIMULATED_AS_OF_DATE}T08:00:00Z`,
       type: 'DATA_RESET',
-      title: 'Simulated supply network loaded',
-      detail: '4 clinics & hubs, 8 essential medicines, 90 days of daily usage.',
+      title: 'Simulated ledger initialized',
+      detail: '3 facilities (A, B, C), 3 medicines (X, Y, Z), 90 days of daily usage.',
     },
   ]);
 
@@ -166,8 +169,8 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           id: `audit-${Date.now()}`,
           timestamp: new Date().toISOString(),
           type: 'TRANSFER_APPROVED',
-          title: `Moved ${rec.quantity} ${med?.unit ?? 'units'} of ${med?.name ?? rec.medicineId}`,
-          detail: `${fromFac?.name ?? rec.fromFacilityId} → ${toFac?.name ?? rec.toFacilityId} (${rec.transitDays}d travel). Stock left: ${rec.recipientBeforeDaysOfCover}d → ${rec.recipientAfterDaysOfCover}d.`,
+          title: `APPROVED: ${rec.quantity} ${med?.unit ?? 'units'} of ${med?.name ?? rec.medicineId} (${med?.code ?? ''})`,
+          detail: `${fromFac?.code ?? rec.fromFacilityId} (${fromFac?.name ?? ''}) -> ${toFac?.code ?? rec.toFacilityId} (${toFac?.name ?? ''}), ${rec.transitDays}d transit. Days left: ${rec.recipientBeforeDaysOfCover}d -> ${rec.recipientAfterDaysOfCover}d.`,
         },
         ...prev,
       ]);
@@ -177,10 +180,13 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? {
               ...prev,
               approvedOutcome: {
+                fromCode: fromFac?.code ?? rec.fromFacilityId,
                 fromName: fromFac?.name ?? rec.fromFacilityId,
+                toCode: toFac?.code ?? rec.toFacilityId,
                 toName: toFac?.name ?? rec.toFacilityId,
                 quantity: rec.quantity,
                 unit: med?.unit ?? 'units',
+                transitDays: rec.transitDays,
                 beforeDays: rec.recipientBeforeDaysOfCover,
                 afterDays: rec.recipientAfterDaysOfCover,
                 unitsSaved: rec.unitsSavedFromExpiry,
@@ -203,17 +209,19 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setRejectedIds((prev) => new Set(prev).add(recommendationId));
       if (rec) {
         const med = MEDICINES.find((m) => m.id === rec.medicineId);
+        const fromFac = FACILITIES.find((f) => f.id === rec.fromFacilityId);
+        const toFac = FACILITIES.find((f) => f.id === rec.toFacilityId);
         setAuditLog((prev) => [
           {
             id: `audit-${Date.now()}`,
             timestamp: new Date().toISOString(),
             type: 'TRANSFER_REJECTED',
-            title: `Dismissed transfer for ${med?.name ?? rec.medicineId}`,
-            detail: `Rejected moving ${rec.quantity} units from ${rec.fromFacilityId} to ${rec.toFacilityId}.`,
+            title: `REJECTED: ${rec.quantity} ${med?.unit ?? 'units'} of ${med?.name ?? rec.medicineId}`,
+            detail: `Declined proposal ${fromFac?.code ?? rec.fromFacilityId} -> ${toFac?.code ?? rec.toFacilityId}.`,
           },
           ...prev,
         ]);
-        setLiveAnnouncement('Transfer recommendation dismissed.');
+        setLiveAnnouncement('Transfer proposal rejected.');
       }
       setDecisionTarget(null);
     },
@@ -222,18 +230,6 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const updateSettings = useCallback((partial: Partial<EngineSettings>) => {
     setSettings((prev) => ({ ...prev, ...partial }));
-    setAuditLog((prev) => [
-      {
-        id: `audit-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        type: 'SETTINGS_CHANGED',
-        title: 'Demand surge updated',
-        detail: Object.entries(partial)
-          .map(([k, v]) => `${k}=${v}`)
-          .join(', '),
-      },
-      ...prev,
-    ]);
   }, []);
 
   const resetDemo = useCallback(() => {
@@ -250,8 +246,8 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: `audit-${Date.now()}`,
         timestamp: new Date().toISOString(),
         type: 'DATA_RESET',
-        title: 'Simulated data reset',
-        detail: 'Restored baseline stock across all 4 facilities and 8 medicines.',
+        title: 'Simulated ledger reset',
+        detail: 'Restored baseline stock: X = 5/100/20, Y = 80/10/15, Z = 20/15/120.',
       },
       ...prev,
     ]);
@@ -328,8 +324,8 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           id: `audit-demo-${Date.now()}`,
           timestamp: new Date().toISOString(),
           type: 'DEMO_EXECUTED',
-          title: 'Demo: Cedar Grove Insulin Glargine stockout resolved',
-          detail: `Approved ${demoRec.quantity} ${med?.unit ?? 'vials'} from ${fromFac?.name ?? 'Harborview'} (${demoRec.transitDays}d travel). Stock left: ${demoRec.recipientBeforeDaysOfCover}d → ${demoRec.recipientAfterDaysOfCover}d.`,
+          title: `APPROVED (Demo): ${demoRec.quantity} ${med?.unit ?? 'vials'} of ${med?.name ?? 'Insulin Glargine'} (${med?.code ?? 'Medicine X'})`,
+          detail: `${fromFac?.code ?? 'Facility B'} -> ${toFac?.code ?? 'Facility A'} (${demoRec.transitDays}d transit). Days left: ${demoRec.recipientBeforeDaysOfCover}d -> ${demoRec.recipientAfterDaysOfCover}d.`,
         },
         ...prev,
       ]);
@@ -338,10 +334,13 @@ export const SupplyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         medicineId: 'med-x',
         focus: 'stockout',
         approvedOutcome: {
+          fromCode: fromFac?.code ?? 'Facility B',
           fromName: fromFac?.name ?? 'Harborview Health Hub',
+          toCode: toFac?.code ?? 'Facility A',
           toName: toFac?.name ?? 'Cedar Grove Clinic',
           quantity: demoRec.quantity,
           unit: med?.unit ?? 'vials',
+          transitDays: demoRec.transitDays,
           beforeDays: demoRec.recipientBeforeDaysOfCover,
           afterDays: demoRec.recipientAfterDaysOfCover,
           unitsSaved: demoRec.unitsSavedFromExpiry,

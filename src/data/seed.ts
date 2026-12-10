@@ -32,7 +32,7 @@ function createRng(seed: number): () => number {
 export const FACILITIES: Facility[] = [
   {
     id: 'fac-a',
-    code: 'Cedar Grove',
+    code: 'Facility A',
     name: 'Cedar Grove Clinic',
     type: 'Hospital',
     coordinates: { x: 105, y: 95 },
@@ -41,7 +41,7 @@ export const FACILITIES: Facility[] = [
   },
   {
     id: 'fac-b',
-    code: 'Harborview',
+    code: 'Facility B',
     name: 'Harborview Health Hub',
     type: 'Regional Center',
     coordinates: { x: 455, y: 80 },
@@ -50,27 +50,19 @@ export const FACILITIES: Facility[] = [
   },
   {
     id: 'fac-c',
-    code: 'Oakridge',
+    code: 'Facility C',
     name: 'Oakridge Community Hospital',
     type: 'Community Clinic',
     coordinates: { x: 280, y: 190 },
     hasColdChain: true,
     region: 'Central',
   },
-  {
-    id: 'fac-d',
-    code: 'Pinewood',
-    name: 'Pinewood Rural Post',
-    type: 'Rural Post',
-    coordinates: { x: 495, y: 260 },
-    hasColdChain: false,
-    region: 'South Ridge',
-  },
 ];
 
 export const MEDICINES: Medicine[] = [
   {
     id: 'med-x',
+    code: 'Medicine X',
     name: 'Insulin Glargine',
     category: 'Endocrine',
     unit: 'vials',
@@ -79,7 +71,8 @@ export const MEDICINES: Medicine[] = [
     supplierLeadTimeDays: 7,
   },
   {
-    id: 'med-02',
+    id: 'med-y',
+    code: 'Medicine Y',
     name: 'Amoxicillin 500mg',
     category: 'Antibiotic',
     unit: 'packs',
@@ -88,7 +81,8 @@ export const MEDICINES: Medicine[] = [
     supplierLeadTimeDays: 5,
   },
   {
-    id: 'med-03',
+    id: 'med-z',
+    code: 'Medicine Z',
     name: 'Paracetamol 500mg',
     category: 'Analgesic',
     unit: 'bottles',
@@ -96,60 +90,12 @@ export const MEDICINES: Medicine[] = [
     unitCostUsd: 8,
     supplierLeadTimeDays: 4,
   },
-  {
-    id: 'med-04',
-    name: 'Oral Rehydration Salts (ORS)',
-    category: 'Emergency',
-    unit: 'sachets',
-    requiresColdChain: false,
-    unitCostUsd: 4,
-    supplierLeadTimeDays: 5,
-  },
-  {
-    id: 'med-05',
-    name: 'Oxytocin 10 IU',
-    category: 'Emergency',
-    unit: 'ampoules',
-    requiresColdChain: true,
-    unitCostUsd: 9,
-    supplierLeadTimeDays: 8,
-  },
-  {
-    id: 'med-06',
-    name: 'Salbutamol Inhaler',
-    category: 'Respiratory',
-    unit: 'inhalers',
-    requiresColdChain: false,
-    unitCostUsd: 18,
-    supplierLeadTimeDays: 6,
-  },
-  {
-    id: 'med-07',
-    name: 'Metformin 500mg',
-    category: 'Endocrine',
-    unit: 'bottles',
-    requiresColdChain: false,
-    unitCostUsd: 11,
-    supplierLeadTimeDays: 5,
-  },
-  {
-    id: 'med-08',
-    name: 'Epinephrine Auto-Injector',
-    category: 'Emergency',
-    unit: 'pens',
-    requiresColdChain: false,
-    unitCostUsd: 64,
-    supplierLeadTimeDays: 6,
-  },
 ];
 
 export const TRANSPORT_ROUTES: TransportRoute[] = [
   { fromFacilityId: 'fac-a', toFacilityId: 'fac-b', transitDays: 2, distanceKm: 58 },
   { fromFacilityId: 'fac-a', toFacilityId: 'fac-c', transitDays: 1, distanceKm: 32 },
-  { fromFacilityId: 'fac-a', toFacilityId: 'fac-d', transitDays: 3, distanceKm: 84 },
   { fromFacilityId: 'fac-b', toFacilityId: 'fac-c', transitDays: 1, distanceKm: 34 },
-  { fromFacilityId: 'fac-b', toFacilityId: 'fac-d', transitDays: 2, distanceKm: 41 },
-  { fromFacilityId: 'fac-c', toFacilityId: 'fac-d', transitDays: 2, distanceKm: 45 },
 ];
 
 export function createSeedData(): {
@@ -161,155 +107,133 @@ export function createSeedData(): {
   const consumption: ConsumptionSeries[] = [];
   let batchCounter = 1;
 
-  for (const fac of FACILITIES) {
-    for (const med of MEDICINES) {
-      // Demo case: Insulin Glargine (Medicine X)
-      if (med.id === 'med-x') {
-        if (fac.id === 'fac-a') {
-          // Cedar Grove Clinic: 5 units, ~1.25/day => ~4 days of stock left
-          const history = Array.from({ length: 90 }, (_, idx) => {
-            const base = idx >= 70 ? 1.25 : 1.1;
-            const jitter = rng() > 0.72 ? 1 : 0;
-            return Math.max(0, Math.round((base + (jitter - 0.25) * 0.4) * 10) / 10);
-          });
-          consumption.push({ facilityId: fac.id, medicineId: med.id, dailyHistory: history });
-          batches.push({
-            id: `batch-${batchCounter++}`,
-            facilityId: fac.id,
-            medicineId: med.id,
-            lotNumber: 'LOT-INS-A1',
-            quantity: 5,
-            expiryDate: addDays(SIMULATED_AS_OF_DATE, 45),
-          });
-          continue;
-        }
+  const makeHistory = (base: number, recentBoost = 0) =>
+    Array.from({ length: 90 }, (_, idx) => {
+      const b = idx >= 70 ? base + recentBoost : base;
+      const jitter = (rng() - 0.5) * 0.3;
+      return Math.max(0.2, Math.round((b + jitter) * 10) / 10);
+    });
 
-        if (fac.id === 'fac-b') {
-          // Harborview Health Hub: 100 units total, 45 expiring in 18 days
-          const history = Array.from(
-            { length: 90 },
-            () => Math.round((1.4 + rng() * 0.4) * 10) / 10,
-          );
-          consumption.push({ facilityId: fac.id, medicineId: med.id, dailyHistory: history });
-          batches.push({
-            id: `batch-${batchCounter++}`,
-            facilityId: fac.id,
-            medicineId: med.id,
-            lotNumber: 'LOT-INS-B1',
-            quantity: 45,
-            expiryDate: addDays(SIMULATED_AS_OF_DATE, 18),
-          });
-          batches.push({
-            id: `batch-${batchCounter++}`,
-            facilityId: fac.id,
-            medicineId: med.id,
-            lotNumber: 'LOT-INS-B2',
-            quantity: 55,
-            expiryDate: addDays(SIMULATED_AS_OF_DATE, 95),
-          });
-          continue;
-        }
+  // Medicine X (Insulin Glargine): A = 5 (4d cover), B = 100 (some expires unused), C = 20
+  consumption.push({
+    facilityId: 'fac-a',
+    medicineId: 'med-x',
+    dailyHistory: makeHistory(1.15, 0.1),
+  });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-a',
+    medicineId: 'med-x',
+    lotNumber: 'LOT-X-A1',
+    quantity: 5,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 45),
+  });
 
-        if (fac.id === 'fac-c') {
-          // Oakridge Community Hospital: 20 units
-          const history = Array.from(
-            { length: 90 },
-            () => Math.round((1.8 + rng() * 0.4) * 10) / 10,
-          );
-          consumption.push({ facilityId: fac.id, medicineId: med.id, dailyHistory: history });
-          batches.push({
-            id: `batch-${batchCounter++}`,
-            facilityId: fac.id,
-            medicineId: med.id,
-            lotNumber: 'LOT-INS-C1',
-            quantity: 20,
-            expiryDate: addDays(SIMULATED_AS_OF_DATE, 60),
-          });
-          continue;
-        }
-      }
+  consumption.push({ facilityId: 'fac-b', medicineId: 'med-x', dailyHistory: makeHistory(1.5) });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-b',
+    medicineId: 'med-x',
+    lotNumber: 'LOT-X-B1',
+    quantity: 45,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 18),
+  });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-b',
+    medicineId: 'med-x',
+    lotNumber: 'LOT-X-B2',
+    quantity: 55,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 95),
+  });
 
-      const baseDemand = 1.6 + rng() * 3.2;
-      const trendSlope = (rng() - 0.45) * 0.012;
-      const history = Array.from({ length: 90 }, (_, dayIdx) => {
-        const seasonal = Math.sin(dayIdx / 7) * 0.3;
-        const noise = (rng() - 0.5) * 0.9;
-        return Math.max(
-          0.2,
-          Math.round((baseDemand + trendSlope * dayIdx + seasonal + noise) * 10) / 10,
-        );
-      });
-      consumption.push({ facilityId: fac.id, medicineId: med.id, dailyHistory: history });
+  consumption.push({ facilityId: 'fac-c', medicineId: 'med-x', dailyHistory: makeHistory(1.6) });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-c',
+    medicineId: 'med-x',
+    lotNumber: 'LOT-X-C1',
+    quantity: 20,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 60),
+  });
 
-      const isSecondaryStockout = fac.id === 'fac-d' && med.id === 'med-02';
-      const isSecondarySurplus = fac.id === 'fac-b' && med.id === 'med-02';
-      const isExpiryOnly = fac.id === 'fac-c' && med.id === 'med-04';
+  // Medicine Y (Amoxicillin 500mg): A = 80, B = 10 (5d cover), C = 15 (7.5d cover)
+  consumption.push({ facilityId: 'fac-a', medicineId: 'med-y', dailyHistory: makeHistory(1.6) });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-a',
+    medicineId: 'med-y',
+    lotNumber: 'LOT-Y-A1',
+    quantity: 35,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 20),
+  });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-a',
+    medicineId: 'med-y',
+    lotNumber: 'LOT-Y-A2',
+    quantity: 45,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 90),
+  });
 
-      if (isSecondaryStockout) {
-        const qty = Math.max(5, Math.round(baseDemand * 5));
-        batches.push({
-          id: `batch-${batchCounter++}`,
-          facilityId: fac.id,
-          medicineId: med.id,
-          lotNumber: `LOT-AMX-D1`,
-          quantity: qty,
-          expiryDate: addDays(SIMULATED_AS_OF_DATE, 55),
-        });
-      } else if (isSecondarySurplus) {
-        const nearExpQty = Math.round(baseDemand * 28);
-        const longExpQty = Math.round(baseDemand * 18);
-        batches.push({
-          id: `batch-${batchCounter++}`,
-          facilityId: fac.id,
-          medicineId: med.id,
-          lotNumber: `LOT-AMX-B1`,
-          quantity: nearExpQty,
-          expiryDate: addDays(SIMULATED_AS_OF_DATE, 20),
-        });
-        batches.push({
-          id: `batch-${batchCounter++}`,
-          facilityId: fac.id,
-          medicineId: med.id,
-          lotNumber: `LOT-AMX-B2`,
-          quantity: longExpQty,
-          expiryDate: addDays(SIMULATED_AS_OF_DATE, 110),
-        });
-      } else if (isExpiryOnly) {
-        const nearExpQty = Math.round(baseDemand * 35);
-        batches.push({
-          id: `batch-${batchCounter++}`,
-          facilityId: fac.id,
-          medicineId: med.id,
-          lotNumber: `LOT-ORS-C1`,
-          quantity: nearExpQty,
-          expiryDate: addDays(SIMULATED_AS_OF_DATE, 16),
-        });
-      } else {
-        const coverDays = 14 + Math.floor(rng() * 14);
-        const totalQty = Math.max(12, Math.round(baseDemand * coverDays));
-        const firstQty = Math.ceil(totalQty * 0.5);
-        const secondQty = totalQty - firstQty;
-        batches.push({
-          id: `batch-${batchCounter++}`,
-          facilityId: fac.id,
-          medicineId: med.id,
-          lotNumber: `LOT-${med.id.toUpperCase()}-${fac.id.slice(-1).toUpperCase()}1`,
-          quantity: firstQty,
-          expiryDate: addDays(SIMULATED_AS_OF_DATE, 45 + Math.floor(rng() * 35)),
-        });
-        if (secondQty > 0) {
-          batches.push({
-            id: `batch-${batchCounter++}`,
-            facilityId: fac.id,
-            medicineId: med.id,
-            lotNumber: `LOT-${med.id.toUpperCase()}-${fac.id.slice(-1).toUpperCase()}2`,
-            quantity: secondQty,
-            expiryDate: addDays(SIMULATED_AS_OF_DATE, 95 + Math.floor(rng() * 75)),
-          });
-        }
-      }
-    }
-  }
+  consumption.push({ facilityId: 'fac-b', medicineId: 'med-y', dailyHistory: makeHistory(2.0) });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-b',
+    medicineId: 'med-y',
+    lotNumber: 'LOT-Y-B1',
+    quantity: 10,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 50),
+  });
+
+  consumption.push({ facilityId: 'fac-c', medicineId: 'med-y', dailyHistory: makeHistory(1.4) });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-c',
+    medicineId: 'med-y',
+    lotNumber: 'LOT-Y-C1',
+    quantity: 15,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 70),
+  });
+
+  // Medicine Z (Paracetamol 500mg): A = 20, B = 15 (6d cover), C = 120 (surplus near expiry)
+  consumption.push({ facilityId: 'fac-a', medicineId: 'med-z', dailyHistory: makeHistory(1.7) });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-a',
+    medicineId: 'med-z',
+    lotNumber: 'LOT-Z-A1',
+    quantity: 20,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 65),
+  });
+
+  consumption.push({ facilityId: 'fac-b', medicineId: 'med-z', dailyHistory: makeHistory(2.5) });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-b',
+    medicineId: 'med-z',
+    lotNumber: 'LOT-Z-B1',
+    quantity: 15,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 55),
+  });
+
+  consumption.push({ facilityId: 'fac-c', medicineId: 'med-z', dailyHistory: makeHistory(2.0) });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-c',
+    medicineId: 'med-z',
+    lotNumber: 'LOT-Z-C1',
+    quantity: 55,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 21),
+  });
+  batches.push({
+    id: `batch-${batchCounter++}`,
+    facilityId: 'fac-c',
+    medicineId: 'med-z',
+    lotNumber: 'LOT-Z-C2',
+    quantity: 65,
+    expiryDate: addDays(SIMULATED_AS_OF_DATE, 110),
+  });
 
   return { batches, consumption };
 }

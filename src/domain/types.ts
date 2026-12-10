@@ -15,6 +15,7 @@ export interface Facility {
 
 export interface Medicine {
   id: string;
+  code: string;
   name: string;
   category:
     'Endocrine' | 'Antibiotic' | 'Cardiovascular' | 'Emergency' | 'Respiratory' | 'Analgesic';

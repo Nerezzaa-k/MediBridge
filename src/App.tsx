@@ -1,34 +1,36 @@
 import React, { Suspense, lazy } from 'react';
-import { Play, ShieldPlus } from 'lucide-react';
+import { Play } from 'lucide-react';
+import { ReviewSlipDrawer } from './components/ReviewSlipDrawer';
 import { SupplyProvider, useSupply, type NavTab } from './state/SupplyContext';
 
 const TodayScreen = lazy(() =>
   import('./screens/TodayScreen').then((m) => ({ default: m.TodayScreen })),
 );
-const DecisionView = lazy(() =>
-  import('./screens/DecisionView').then((m) => ({ default: m.DecisionView })),
+const StockScreen = lazy(() =>
+  import('./screens/StockScreen').then((m) => ({ default: m.StockScreen })),
 );
-const AllStockScreen = lazy(() =>
-  import('./screens/AllStockScreen').then((m) => ({ default: m.AllStockScreen })),
+const OrdersScreen = lazy(() =>
+  import('./screens/OrdersScreen').then((m) => ({ default: m.OrdersScreen })),
 );
-const OrderListScreen = lazy(() =>
-  import('./screens/OrderListScreen').then((m) => ({ default: m.OrderListScreen })),
+const HistoryScreen = lazy(() =>
+  import('./screens/HistoryScreen').then((m) => ({ default: m.HistoryScreen })),
 );
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
   { id: 'today', label: 'Today' },
-  { id: 'stock', label: 'All Stock' },
-  { id: 'orders', label: 'Order List' },
+  { id: 'stock', label: 'Stock' },
+  { id: 'orders', label: 'Orders' },
+  { id: 'history', label: 'History' },
 ];
 
 const AppShell: React.FC = () => {
-  const { activeTab, setActiveTab, decisionTarget, runDemoFlow, liveAnnouncement } = useSupply();
+  const { activeTab, setActiveTab, runDemoFlow, liveAnnouncement } = useSupply();
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen bg-[#F6F4EE] text-[#1C211E]">
       <a
         href="#main-content"
-        className="sr-only-focusable fixed left-3 top-3 z-50 rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white"
+        className="sr-only-focusable fixed left-3 top-3 z-50 rounded-[6px] bg-[#0F5C4D] px-3 py-2 text-sm font-semibold text-white"
       >
         Skip to main content
       </a>
@@ -37,33 +39,30 @@ const AppShell: React.FC = () => {
         {liveAnnouncement}
       </div>
 
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <header className="border-b border-[#DDD8CC] bg-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
-              <ShieldPlus className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <span className="text-lg font-bold tracking-tight text-slate-900">MediBridge</span>
-              <span className="ml-2 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
-                Simulated data
-              </span>
-            </div>
+            <span className="font-serif text-xl font-bold tracking-tight text-[#1C211E]">
+              MediBridge
+            </span>
+            <span className="rounded-[6px] border border-[#DDD8CC] bg-[#F6F4EE] px-2.5 py-0.5 text-xs font-medium text-[#57605B]">
+              Simulated data
+            </span>
           </div>
 
-          <nav aria-label="Primary navigation" className="flex items-center gap-1">
+          <nav aria-label="Primary navigation" className="flex flex-wrap items-center gap-1">
             {NAV_ITEMS.map((item) => {
-              const isActive = activeTab === item.id && !decisionTarget;
+              const isActive = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                  className={`min-h-[44px] rounded-[6px] px-3.5 py-2 text-sm font-semibold transition ${
                     isActive
-                      ? 'bg-teal-50 text-teal-800 ring-1 ring-teal-200'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
+                      : 'text-[#57605B] hover:bg-[#F6F4EE] hover:text-[#1C211E]'
                   }`}
                 >
                   {item.label}
@@ -75,7 +74,7 @@ const AppShell: React.FC = () => {
           <button
             type="button"
             onClick={runDemoFlow}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-[#0F5C4D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b473b]"
           >
             <Play className="h-4 w-4" aria-hidden="true" />
             <span>Run demo</span>
@@ -83,25 +82,22 @@ const AppShell: React.FC = () => {
         </div>
       </header>
 
-      <main id="main-content" className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
+      <main id="main-content" className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <Suspense
           fallback={
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-base text-slate-500">
-              Loading...
+            <div className="rounded-[6px] border border-[#DDD8CC] bg-white p-8 text-center text-sm text-[#57605B]">
+              Loading ledger...
             </div>
           }
         >
-          {decisionTarget ? (
-            <DecisionView />
-          ) : activeTab === 'today' ? (
-            <TodayScreen />
-          ) : activeTab === 'stock' ? (
-            <AllStockScreen />
-          ) : (
-            <OrderListScreen />
-          )}
+          {activeTab === 'today' && <TodayScreen />}
+          {activeTab === 'stock' && <StockScreen />}
+          {activeTab === 'orders' && <OrdersScreen />}
+          {activeTab === 'history' && <HistoryScreen />}
         </Suspense>
       </main>
+
+      <ReviewSlipDrawer />
     </div>
   );
 };
