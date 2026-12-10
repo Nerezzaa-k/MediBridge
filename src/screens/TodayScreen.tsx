@@ -103,10 +103,10 @@ export const TodayScreen: React.FC = () => {
         </p>
       </section>
 
-      {/* Split Layout: Left 65% Ranked Problem Rows | Right 35% 3x3 Stock Table */}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Left (65% -> 8 cols) */}
-        <section aria-label="Prioritized supply actions" className="lg:col-span-8">
+      {/* Split Layout: Left ~55% Ranked Problem Rows | Right ~45% Stock Table (stacked under 1100px) */}
+      <div className="grid grid-cols-1 gap-8 min-[1100px]:grid-cols-11">
+        {/* Left (~55% -> 6 cols) */}
+        <section aria-label="Prioritized supply actions" className="min-[1100px]:col-span-6">
           <div className="mb-3 flex items-baseline justify-between">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-[#57605B]">
               Action Queue ({problemRows.length})
@@ -176,13 +176,13 @@ export const TodayScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* Right (35% -> 4 cols): 3 x 3 Stock Table */}
-        <section aria-label="3 by 3 stock matrix" className="lg:col-span-4">
+        {/* Right (~45% -> 5 cols): Stock Table */}
+        <section aria-label="Stock across facilities" className="min-[1100px]:col-span-5">
           <div className="mb-3 flex items-baseline justify-between">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-[#57605B]">
-              Network Stock (3 × 3)
+              Stock across facilities
             </h2>
-            <span className="text-xs text-[#57605B]">Units &amp; days left</span>
+            <span className="text-xs text-[#57605B]">Units and days left</span>
           </div>
 
           <div className="overflow-x-auto rounded-[6px] border border-[#DDD8CC] bg-white">
@@ -234,11 +234,11 @@ export const TodayScreen: React.FC = () => {
                             aria-label={`${fac.name} (${fac.code}) ${med.name}: ${units} units, ${days} days left, ${status.word}`}
                             className="w-full rounded-[6px] p-1.5 text-right hover:bg-[#F6F4EE]"
                           >
-                            <span className="block text-xs font-bold text-[#1C211E] tabular-nums">
+                            <span className="block whitespace-nowrap text-xs font-bold text-[#1C211E] tabular-nums">
                               {units} units
                             </span>
-                            <span className="block text-[11px] text-[#57605B] tabular-nums">
-                              {days} days left
+                            <span className="block whitespace-nowrap text-[11px] text-[#57605B] tabular-nums">
+                              {days} days
                             </span>
                             <span
                               className={`mt-0.5 inline-block text-[11px] font-semibold ${

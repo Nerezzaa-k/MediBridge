@@ -30,7 +30,7 @@ describe('MediBridge App Integration', () => {
         /shortages predicted, .* can be fixed by transfer, .* units at risk of expiring/i,
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText('Network Stock (3 × 3)')).toBeInTheDocument();
+    expect(screen.getByText('Stock across facilities')).toBeInTheDocument();
     expect(screen.getByText('5 units')).toBeInTheDocument();
   });
 
