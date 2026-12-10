@@ -45,4 +45,25 @@ cp .env.example .env   # Optional: GEMINI_API_KEY (app works fully without it)
 npm test
 npm run build
 npm run lint
+npm start              # Serves Vite build + /api/explain on PORT (default 8080)
+```
+
+---
+
+## 4. Google Cloud Run Deployment
+
+MediBridge includes a production Express server (`server/index.ts`) and multi-stage `Dockerfile` configured for Cloud Run (`PORT=8080`, SPA fallback, rate limiting, security headers, and server-side `GEMINI_API_KEY`).
+
+```bash
+# Build and run locally with Docker
+docker build -t medibridge .
+docker run -p 8080:8080 -e GEMINI_API_KEY=your_key medibridge
+
+# Deploy directly to Google Cloud Run
+gcloud run deploy medibridge \
+  --source . \
+  --platform managed \
+  --region us-central1 \
+  --allow-unauthenticated \
+  --set-env-vars GEMINI_API_KEY=your_key
 ```
